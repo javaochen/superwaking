@@ -26,7 +26,7 @@ if (-not (Test-Path $apk)) { throw "没有找到 $apk" }
 
 git add version.properties
 git -c user.name="openagent" -c user.email="agent@localhost" commit -q --allow-empty -m "release: v$Version ($Code)"
-git tag "v$Version"
+if (-not (git tag -l "v$Version")) { git tag "v$Version" }
 
 git push origin main
 if ($LASTEXITCODE -ne 0) {
