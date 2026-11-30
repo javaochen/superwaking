@@ -24,12 +24,18 @@
             android:paddingTop="6dp"
             android:textSize="14sp" />
 
-        <TimePicker
-            android:id="@+id/timePicker"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:id="@+id/alarmList"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="center_horizontal"
-            android:timePickerMode="clock" />
+            android:orientation="vertical"
+            android:paddingTop="8dp" />
+
+        <Button
+            android:id="@+id/btnAdd"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="添加闹钟（不需要口令）" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -56,19 +62,6 @@
             android:layout_height="wrap_content"
             android:hint="例如：把高数作业第一题做完"
             android:inputType="text" />
-
-        <Button
-            android:id="@+id/btnSave"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="保存并启用" />
-
-        <Button
-            android:id="@+id/btnCancel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="取消闹钟" />
 
         <CheckBox
             android:id="@+id/soundEnabled"
@@ -119,6 +112,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="立即测试全流程（5 秒后响）" />
+
+        <Button
+            android:id="@+id/btnSave"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="保存设置" />
 
         <Button
             android:id="@+id/btnPerms"

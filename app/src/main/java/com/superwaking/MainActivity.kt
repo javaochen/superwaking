@@ -4,21 +4,26 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.NotificationManager
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.Vibrator
 import android.provider.Settings
+import android.view.Gravity
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.TimePicker
 import android.widget.Toast
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -30,9 +35,10 @@ class MainActivity : Activity() {
     private lateinit var store: Store
     private lateinit var status: TextView
     private lateinit var perms: TextView
-    private lateinit var picker: TimePicker
     private lateinit var sentence: EditText
     private lateinit var contractField: EditText
+    private lateinit var alarmList: LinearLayout
+    private val uiHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,26 +47,23 @@ class MainActivity : Activity() {
         store = Store(this)
         status = findViewById(R.id.status)
         perms = findViewById(R.id.perms)
-        picker = findViewById(R.id.timePicker)
         sentence = findViewById(R.id.sentence)
         contractField = findViewById(R.id.contract)
-        contractField.setText(store.contract)
+        alarmList = findViewById(R.id.alarmList)
 
-        picker.setIs24HourView(true)
-        picker.hour = store.hour
-        picker.minute = store.minute
         sentence.setText(
             if (store.sentence.isBlank()) getString(R.string.default_sentence) else store.sentence
         )
+        contractField.setText(store.contract)
 
-        findViewById<Button>(R.id.btnSave).setOnClickListener { save() }
-        findViewById<Button>(R.id.btnCancel).setOnClickListener { requestDisableToggle() }
+        findViewById<Button>(R.id.btnAdd).setOnClickListener { addAlarm() }
+        findViewById<Button>(R.id.btnSave).setOnClickListener { saveSettings() }
         findViewById<Button>(R.id.btnTest).setOnClickListener { testVibration() }
-        findViewById<Button>(R.id.btnNow).setOnClickListener { ringInFiveSeconds() }
+        findViewById<Button>(R.id.btnNow).setOnClickListener { testRing() }
         findViewById<Button>(R.id.btnSoundTest).setOnClickListener { testSound() }
+        findViewById<Button>(R.id.btnPerms).setOnClickListener { permissionsFlow() }
         findViewById<CheckBox>(R.id.soundEnabled).isChecked = store.soundEnabled
         findViewById<EditText>(R.id.soundMinutes).setText(store.soundAfterMin.toString())
-        findViewById<Button>(R.id.btnPerms).setOnClickListener { permissionsFlow() }
 
         findViewById<Button>(R.id.btnUpdate).apply {
             text = "检查更新（当前 ${BuildConfig.VERSION_NAME}）"
@@ -72,17 +75,16 @@ class MainActivity : Activity() {
         super.onResume()
         refresh()
         autoCheckUpdate()
-        if (store.contractReminder && store.enabled) AlarmScheduler.scheduleContract(this)
+        if (store.contractReminder) AlarmScheduler.scheduleContract(this)
 
         if (intent?.getBooleanExtra("open_contract", false) == true) {
             intent.removeExtra("open_contract")
             contractField.requestFocus()
-            toast("写下明天起床后要做的第一件事，然后点「保存并启用」")
+            toast("写下明天起床后要做的第一件事，然后点「保存设置」")
         }
     }
 
     override fun onPause() {
-        // 契约随手写，不要求记得按保存
         val text = contractField.text.toString().trim()
         if (text != store.contract) {
             store.contract = text
@@ -91,7 +93,6 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    /** 每 24 小时最多静默检查一次；发现新版仍会弹窗 */
     private fun autoCheckUpdate() {
         val now = System.currentTimeMillis()
         if (now - store.lastCheck < 24 * 60 * 60 * 1000L) return
@@ -99,82 +100,166 @@ class MainActivity : Activity() {
         Updater.check(this, silent = true)
     }
 
-    private fun save() {
+    // ---------------- 闹钟列表 ----------------
+
+    private fun addAlarm() {
+        val cal = Calendar.getInstance()
+        TimePickerDialog(
+            this,
+            { _, h, m ->
+                val alarm = Alarm(
+                    id = store.newAlarmId(),
+                    hour = h,
+                    minute = m,
+                    enabled = true
+                )
+                alarm.nextAt = AlarmScheduler.nextTrigger(h, m)
+                AlarmScheduler.schedule(this, alarm)
+                store.updateAlarm(alarm)
+                Diagnostics.log(this, "alarm_added id=${alarm.id} $h:$m")
+                toast("已添加 ${"%02d:%02d".format(h, m)}")
+                refresh()
+            },
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE),
+            true
+        ).show()
+    }
+
+    private fun refresh() {
+        val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+        val alarms = store.alarms()
+
+        status.text = if (alarms.isEmpty()) {
+            "还没有闹钟。点下面添加，添加不需要口令。"
+        } else {
+            val on = alarms.count { it.enabled }
+            "共 ${alarms.size} 个闹钟，$on 个启用。关闭需要口令，且预约 2 小时后生效。"
+        }
+
+        alarmList.removeAllViews()
+        alarms.forEach { a ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, dp(10))
+            }
+            val label = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                textSize = 16f
+                text = buildString {
+                    append("%02d:%02d".format(a.hour, a.minute))
+                    when {
+                        !a.enabled -> append("   已关闭")
+                        a.pendingDisableAt > 0 ->
+                            append("   ${fmt.format(Date(a.pendingDisableAt))} 关闭")
+                        a.chainActive -> append("   正在响")
+                        else -> append("   下次 ${fmt.format(Date(a.nextAt))}")
+                    }
+                }
+            }
+            val btn = Button(this).apply {
+                text = when {
+                    !a.enabled -> "重新启用"
+                    a.pendingDisableAt > 0 -> "撤销"
+                    else -> "关闭"
+                }
+                setOnClickListener {
+                    if (!a.enabled) enableAlarm(a.id) else requestDisableToggle(a.id)
+                }
+            }
+            row.addView(label)
+            row.addView(btn)
+            alarmList.addView(row)
+        }
+
+        findViewById<Button>(R.id.btnNow).isEnabled = alarms.any { it.enabled }
+        refreshPermissions()
+        findViewById<TextView>(R.id.diag).text = Diagnostics.tail(this, 12)
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /** 重新启用是加强约束，不需要口令。 */
+    private fun enableAlarm(id: Int) {
+        val alarm = store.findAlarm(id) ?: return
+        alarm.enabled = true
+        alarm.pendingDisableAt = 0
+        alarm.chainActive = false
+        alarm.nextAt = AlarmScheduler.nextTrigger(alarm.hour, alarm.minute)
+        store.updateAlarm(alarm)
+        AlarmScheduler.schedule(this, alarm)
+        Diagnostics.log(this, "alarm_enabled id=$id")
+        toast("已启用 ${"%02d:%02d".format(alarm.hour, alarm.minute)}")
+        refresh()
+    }
+
+    /**
+     * 关闭 = 申请：先输句子，再预约 2 小时生效。
+     * 6:55 想关掉 7:00 的闹钟，来不及。
+     */
+    private fun requestDisableToggle(id: Int) {
+        val alarm = store.findAlarm(id) ?: return
+
+        if (alarm.pendingDisableAt > 0) {
+            alarm.pendingDisableAt = 0
+            store.updateAlarm(alarm)
+            toast("已撤销关闭申请")
+            refresh()
+            return
+        }
+        if (!alarm.enabled) {
+            toast("这个闹钟已经关闭")
+            return
+        }
+        requireSentence(
+            "申请关闭 ${"%02d:%02d".format(alarm.hour, alarm.minute)}",
+            "关闭不会立刻生效：预约在 2 小时后。期间照常响。"
+        ) {
+            alarm.pendingDisableAt = System.currentTimeMillis() + TWO_HOURS
+            store.updateAlarm(alarm)
+            toast("已预约 2 小时后关闭")
+            refresh()
+        }
+    }
+
+    // ---------------- 设置 ----------------
+
+    private fun saveSettings() {
         val text = sentence.text.toString().trim()
         if (text.length < 4) {
             toast("句子太短，至少 4 个字")
             return
         }
-        val h = picker.hour
-        val m = picker.minute
-        val changed = text != store.sentence || h != store.hour || m != store.minute
-        val hoursLeft = store.nextAt - System.currentTimeMillis()
-        val soon = store.enabled && hoursLeft in 1L..TWELVE_HOURS
-
-        if (changed && soon) {
+        val changed = text != store.sentence
+        if (changed && anyAlarmSoon()) {
             requireSentence(
                 "修改承诺",
-                "距离下次响铃不到 12 小时。改时间或改句子，要先输入当前句子。"
-            ) { applySave(text, h, m) }
+                "12 小时内还有闹钟要响。改句子要先输入当前句子。"
+            ) { applySettings(text) }
         } else {
-            applySave(text, h, m)
+            applySettings(text)
         }
     }
 
-    private fun applySave(text: String, h: Int, m: Int) {
+    private fun anyAlarmSoon(): Boolean {
+        val now = System.currentTimeMillis()
+        return store.alarms().any { it.enabled && it.nextAt - now in 1L..TWELVE_HOURS }
+    }
+
+    private fun applySettings(text: String) {
         store.sentence = text
         val contract = contractField.text.toString().trim()
         if (contract != store.contract) {
             store.contract = contract
             store.contractAt = System.currentTimeMillis()
         }
-        store.hour = h
-        store.minute = m
-        store.pendingDisableAt = 0
-        store.ringCount = 0
         store.soundEnabled = findViewById<CheckBox>(R.id.soundEnabled).isChecked
         store.soundAfterMin = findViewById<EditText>(R.id.soundMinutes)
             .text.toString().toIntOrNull()?.coerceIn(1, 60) ?: 5
-        store.enabled = true
-        store.chainActive = false
-
-        val t = AlarmScheduler.nextTrigger(store.hour, store.minute)
-        store.nextAt = t
-        AlarmScheduler.schedule(this, t)
         if (store.contractReminder) AlarmScheduler.scheduleContract(this)
-
-        if (!AlarmScheduler.canScheduleExact(this)) {
-            toast("未授予「精确闹钟」权限，可能被延迟，请点权限按钮")
-        } else {
-            toast("已设定")
-        }
+        toast("已保存")
         refresh()
-    }
-
-    /**
-     * 关闭闹钟不再是开关，而是一次“申请”：
-     * 1. 必须输入当前句子；
-     * 2. 预约 2 小时后生效 —— 6:55 想关掉 7:00 的闹钟，来不及。
-     */
-    private fun requestDisableToggle() {
-        if (store.pendingDisableAt > 0) {
-            store.pendingDisableAt = 0
-            toast("已撤销关闭申请，闹钟继续")
-            refresh()
-            return
-        }
-        if (!store.enabled) {
-            toast("当前没有启用的闹钟")
-            return
-        }
-        requireSentence(
-            "申请关闭",
-            "关闭不会立刻生效：会预约在 2 小时后。这期间下一次响铃仍会照常。"
-        ) {
-            store.pendingDisableAt = System.currentTimeMillis() + TWO_HOURS
-            toast("已预约 2 小时后关闭")
-            refresh()
-        }
     }
 
     private fun requireSentence(title: String, message: String, onOk: () -> Unit) {
@@ -193,34 +278,7 @@ class MainActivity : Activity() {
 
     private fun norm(s: String) = s.replace(Regex("\\s+"), "").trim()
 
-    /** 不等到点，直接把整条流程跑一遍：响铃 → 全屏界面 → 输句子。 */
-    private fun ringInFiveSeconds() {
-        store.sentence = sentence.text.toString().trim().ifBlank {
-            getString(R.string.default_sentence)
-        }
-        store.hour = picker.hour
-        store.minute = picker.minute
-        store.enabled = true
-        store.chainActive = false
-        val t = System.currentTimeMillis() + 5000L
-        store.nextAt = t
-        AlarmScheduler.schedule(this, t)
-        toast("5 秒后响铃，可以直接锁屏观察")
-        refresh()
-    }
-
-    private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
-
-    private fun testSound() {
-        SoundAlert.play(this)
-        toast("用闹钟音量播放 10 秒；听不到就去查系统「闹钟音量」")
-        uiHandler.postDelayed({ SoundAlert.stop() }, 10_000L)
-    }
-
-    override fun onDestroy() {
-        uiHandler.removeCallbacksAndMessages(null)
-        super.onDestroy()
-    }
+    // ---------------- 测试 ----------------
 
     private fun testVibration() {
         val v = getSystemService(Vibrator::class.java)
@@ -232,6 +290,38 @@ class MainActivity : Activity() {
         v.vibrate(VibrationEffectCompat.make(timings, v.hasAmplitudeControl()))
         toast("振动 8 秒；此时可按音量键试试是否有效")
     }
+
+    private fun testSound() {
+        SoundAlert.play(this)
+        toast("用闹钟音量播放 10 秒；听不到就去查系统「闹钟音量」")
+        uiHandler.postDelayed({ SoundAlert.stop() }, 10_000L)
+    }
+
+    /** 直接拉起响铃界面，不改动真实闹钟的排程。 */
+    private fun testRing() {
+        val alarm = store.alarms().firstOrNull { it.enabled }
+        if (alarm == null) {
+            toast("先添加一个闹钟")
+            return
+        }
+        store.activeAlarmId = alarm.id
+        store.ringCount += 1
+        toast("5 秒后进入响铃界面（${"%02d:%02d".format(alarm.hour, alarm.minute)} 这个）")
+        uiHandler.postDelayed({
+            startForegroundService(Intent(this, AlarmService::class.java))
+            startActivity(
+                Intent(this, AlarmActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }, 5_000L)
+    }
+
+    override fun onDestroy() {
+        uiHandler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
+    // ---------------- 权限 ----------------
 
     private fun permissionsFlow() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -281,24 +371,7 @@ class MainActivity : Activity() {
         refresh()
     }
 
-    private fun refresh() {
-        val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
-        status.text = buildString {
-            if (store.enabled) {
-                val chain = if (store.chainActive) "（正在响，未完成）" else ""
-                append("已启用 · 每天 ${"%02d:%02d".format(store.hour, store.minute)}$chain")
-                append("\n下次：${fmt.format(Date(store.nextAt))}")
-            } else {
-                append("未启用")
-            }
-            if (store.pendingDisableAt > 0) {
-                append("\n已预约关闭：${fmt.format(Date(store.pendingDisableAt))} 生效")
-            }
-        }
-
-        findViewById<Button>(R.id.btnCancel).text =
-            if (store.pendingDisableAt > 0) "撤销关闭申请" else "申请关闭闹钟（需验证）"
-
+    private fun refreshPermissions() {
         val nm = getSystemService(NotificationManager::class.java)
         val exact = AlarmScheduler.canScheduleExact(this)
         val fsi = if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else true
@@ -318,8 +391,6 @@ class MainActivity : Activity() {
             val (av, amax) = SoundAlert.alarmVolume(this@MainActivity)
             appendLine("闹钟音量：$av/$amax")
         }
-
-        findViewById<TextView>(R.id.diag).text = Diagnostics.tail(this, 12)
     }
 
     private fun mark(ok: Boolean) = if (ok) "✓" else "✗ 需处理"
@@ -337,14 +408,15 @@ class MainActivity : Activity() {
 
 /** 振幅控制只在部分机型可用，做个兼容壳。 */
 object VibrationEffectCompat {
+    // repeat = -1：只播放一遍。0 会无限循环，测试振动就成了停不下来
     fun make(timings: LongArray, amplitude: Boolean): android.os.VibrationEffect =
         if (amplitude) {
             android.os.VibrationEffect.createWaveform(
                 timings,
                 intArrayOf(0, 255, 0, 255, 0, 255, 0, 255, 0, 255),
-                0
+                -1
             )
         } else {
-            android.os.VibrationEffect.createWaveform(timings, 0)
+            android.os.VibrationEffect.createWaveform(timings, -1)
         }
 }

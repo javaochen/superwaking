@@ -10,11 +10,12 @@ import java.util.Calendar
 object AlarmScheduler {
 
     const val ACTION_RING = "com.superwaking.action.RING"
+    const val EXTRA_ALARM_ID = "alarm_id"
 
     /** 未完成任务时，每隔这么久再响一次 */
     const val CHAIN_GAP_MS = 2 * 60 * 1000L
 
-    private const val REQ_RING = 1001
+    private const val REQ_BASE = 1000
 
     fun nextTrigger(hour: Int, minute: Int, now: Long = System.currentTimeMillis()): Long {
         val c = Calendar.getInstance().apply {
@@ -28,11 +29,13 @@ object AlarmScheduler {
         return c.timeInMillis
     }
 
-    private fun pendingIntent(context: Context): PendingIntent {
-        val i = Intent(context, AlarmReceiver::class.java).setAction(ACTION_RING)
+    private fun pendingIntent(context: Context, alarmId: Int): PendingIntent {
+        val i = Intent(context, AlarmReceiver::class.java)
+            .setAction(ACTION_RING)
+            .putExtra(EXTRA_ALARM_ID, alarmId)
         return PendingIntent.getBroadcast(
             context,
-            REQ_RING,
+            REQ_BASE + alarmId,
             i,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -43,22 +46,23 @@ object AlarmScheduler {
         return context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
     }
 
-    fun schedule(context: Context, triggerAt: Long) {
+    fun schedule(context: Context, alarm: Alarm) {
         val am = context.getSystemService(AlarmManager::class.java)
-        val pi = pendingIntent(context)
+        val pi = pendingIntent(context, alarm.id)
         try {
             // setAlarmClock：系统状态栏显示闹钟图标，优先级最高，且给应用临时后台豁免
-            am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, pi), pi)
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(alarm.nextAt, pi), pi)
         } catch (_: SecurityException) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.nextAt, pi)
         }
     }
 
-    fun cancel(context: Context) {
-        context.getSystemService(AlarmManager::class.java).cancel(pendingIntent(context))
+    fun cancel(context: Context, alarmId: Int) {
+        context.getSystemService(AlarmManager::class.java)
+            .cancel(pendingIntent(context, alarmId))
     }
 
-    // ---- 每晚 22:30 的“睡前契约”提醒，与主闹钟相互独立 ----
+    // ---- 每晚 22:30 的“睡前契约”提醒，与闹钟相互独立 ----
 
     const val ACTION_CONTRACT = "com.superwaking.action.CONTRACT"
     private const val REQ_CONTRACT = 2001

@@ -124,26 +124,26 @@ class AlarmActivity : Activity() {
         Diagnostics.log(this, "dismiss_ok")
         done = true
         val rings = store.ringCount
-        store.chainActive = false
         store.ringCount = 0
         store.streak = if (rings <= 1) store.streak + 1 else 0
-        AlarmScheduler.cancel(this)
 
-        val now = System.currentTimeMillis()
-        if (store.pendingDisableAt > 0 && now >= store.pendingDisableAt) {
-            // 预约时间已到 → 兑现关闭
-            store.enabled = false
-            store.pendingDisableAt = 0
-            Diagnostics.log(this, "disabled_after_dismiss")
-        } else if (store.pendingDisableAt > 0) {
-            // 预约还没到（例如 6:55 申请、7:00 完成）→ 明天照常响
-            store.nextAt = AlarmScheduler.nextTrigger(store.hour, store.minute)
-            AlarmScheduler.schedule(this, store.nextAt)
-            Diagnostics.log(this, "pending_disable_not_yet")
-        } else {
-            val next = AlarmScheduler.nextTrigger(store.hour, store.minute)
-            store.nextAt = next
-            AlarmScheduler.schedule(this, next)
+        val id = store.activeAlarmId
+        val alarm = store.findAlarm(id)
+        if (alarm != null) {
+            AlarmScheduler.cancel(this, id)
+            alarm.chainActive = false
+            val now = System.currentTimeMillis()
+            if (alarm.pendingDisableAt > 0 && now >= alarm.pendingDisableAt) {
+                // 预约时间已到 → 兑现关闭
+                alarm.enabled = false
+                alarm.pendingDisableAt = 0
+                Diagnostics.log(this, "disabled_after_dismiss id=$id")
+            } else {
+                // 预约还没到（例如 6:55 申请、7:00 完成）→ 明天照常响
+                alarm.nextAt = AlarmScheduler.nextTrigger(alarm.hour, alarm.minute)
+                AlarmScheduler.schedule(this, alarm)
+            }
+            store.updateAlarm(alarm)
         }
 
         getSystemService(NotificationManager::class.java).cancel(AlarmService.NOTIF_ID)

@@ -4,20 +4,26 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
-/** 开机 / 改时间 / 改时区后重排闹钟，否则重启一次就失效。 */
+/** 开机 / 改时间 / 改时区后重排所有闹钟，否则重启一次就失效。 */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val store = Store(context)
-        if (!store.enabled) return
-
         val now = System.currentTimeMillis()
-        val triggerAt = when {
-            store.chainActive && store.nextAt > now -> store.nextAt
-            store.chainActive -> now + 1000L
-            else -> AlarmScheduler.nextTrigger(store.hour, store.minute, now)
+        val alarms = store.alarms()
+        if (alarms.isEmpty()) return
+
+        alarms.forEach { alarm ->
+            if (!alarm.enabled) return@forEach
+            val triggerAt = when {
+                alarm.chainActive && alarm.nextAt > now -> alarm.nextAt
+                alarm.chainActive -> now + 1000L
+                else -> AlarmScheduler.nextTrigger(alarm.hour, alarm.minute, now)
+            }
+            alarm.nextAt = triggerAt
+            AlarmScheduler.schedule(context, alarm)
         }
-        AlarmScheduler.schedule(context, triggerAt)
-        store.nextAt = triggerAt
+        store.saveAlarms(alarms)
+
         if (store.contractReminder) AlarmScheduler.scheduleContract(context)
     }
 }
