@@ -158,6 +158,11 @@ class MainActivity : Activity() {
                     }
                 }
             }
+            val edit = Button(this).apply {
+                text = "改"
+                isEnabled = !a.chainActive
+                setOnClickListener { editAlarm(a.id) }
+            }
             val btn = Button(this).apply {
                 text = when {
                     !a.enabled -> "重新启用"
@@ -169,6 +174,7 @@ class MainActivity : Activity() {
                 }
             }
             row.addView(label)
+            row.addView(edit)
             row.addView(btn)
             alarmList.addView(row)
         }
@@ -179,6 +185,47 @@ class MainActivity : Activity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /**
+     * 改时间：提前 = 加强，直接生效；推后 = 放宽，需要口令。
+     * 响铃进行中禁止修改，否则等于不用输句子就掐断链条。
+     */
+    private fun editAlarm(id: Int) {
+        val alarm = store.findAlarm(id) ?: return
+        if (alarm.chainActive) {
+            toast("先完成这次响铃，再改时间")
+            return
+        }
+        TimePickerDialog(
+            this,
+            { _, h, m ->
+                val newNext = AlarmScheduler.nextTrigger(h, m)
+                val pushedLater = alarm.enabled && alarm.nextAt > 0 && newNext > alarm.nextAt
+                val doApply = {
+                    alarm.hour = h
+                    alarm.minute = m
+                    alarm.nextAt = newNext
+                    AlarmScheduler.cancel(this, id)
+                    if (alarm.enabled) AlarmScheduler.schedule(this, alarm)
+                    store.updateAlarm(alarm)
+                    Diagnostics.log(this, "alarm_edit id=$id $h:$m later=$pushedLater")
+                    toast("已改为 ${"%02d:%02d".format(h, m)}")
+                    refresh()
+                }
+                if (pushedLater) {
+                    requireSentence(
+                        "推迟闹钟",
+                        "把闹钟往后改属于放宽约束，需要先输入当前句子。"
+                    ) { doApply() }
+                } else {
+                    doApply()
+                }
+            },
+            alarm.hour,
+            alarm.minute,
+            true
+        ).show()
+    }
 
     /** 重新启用是加强约束，不需要口令。 */
     private fun enableAlarm(id: Int) {
