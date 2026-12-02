@@ -5,6 +5,19 @@ $ErrorActionPreference = 'Stop'
 $proj = 'D:\works\app\superwaking'
 Set-Location $proj
 
+$PROXIES = @('http://127.0.0.1:6616', 'http://127.0.0.1:17890')
+
+function Push-Ref([string]$ref) {
+    git push origin $ref
+    if ($LASTEXITCODE -eq 0) { return }
+    foreach ($proxy in $PROXIES) {
+        Write-Host "直连失败，尝试代理 $proxy"
+        git -c "http.proxy=$proxy" push origin $ref
+        if ($LASTEXITCODE -eq 0) { return }
+    }
+    throw "推送 $ref 失败：直连与代理均不可用"
+}
+
 $vp = 'version.properties'
 $cur = Get-Content $vp
 $curName = (($cur | Where-Object { $_ -match '^versionName=' }) -replace '^versionName=', '')
@@ -28,22 +41,15 @@ git add version.properties
 git -c user.name="openagent" -c user.email="agent@localhost" commit -q --allow-empty -m "release: v$Version ($Code)"
 if (-not (git tag -l "v$Version")) { git tag "v$Version" }
 
-git push origin main
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "直连失败，走代理重试"
-    git -c http.proxy=http://127.0.0.1:17890 push origin main
-}
-if ($LASTEXITCODE -ne 0) {
-    throw "推送 main 失败：代理未运行且 github.com 不可达。恢复代理后重跑本脚本，或改用 SSH 通道。"
-}
-
-git push origin "v$Version"
-if ($LASTEXITCODE -ne 0) {
-    git -c http.proxy=http://127.0.0.1:17890 push origin "v$Version"
-}
-if ($LASTEXITCODE -ne 0) { throw "推送 tag v$Version 失败" }
+Push-Ref 'main'
+Push-Ref "v$Version"
 
 gh release create "v$Version" $apk --title "v$Version" --notes "构建自 $((git rev-parse --short HEAD))"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Release 创建失败，带代理重试"
+    $env:HTTPS_PROXY = $PROXIES[0]
+    gh release create "v$Version" $apk --title "v$Version" --notes "构建自 $((git rev-parse --short HEAD))"
+}
 if ($LASTEXITCODE -ne 0) { throw "创建 GitHub Release 失败（tag 已推送，可稍后手动 gh release create）" }
 
 Write-Host "已发布：https://github.com/javaochen/superwaking/releases/tag/v$Version"
