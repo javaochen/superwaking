@@ -24,7 +24,7 @@
                 android:id="@+id/date"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="@color/wake_on_green"
+                android:textColor="@color/wake_ink"
                 android:textSize="14sp" />
 
             <TextView
@@ -34,7 +34,7 @@
                 android:accessibilityHeading="true"
                 android:fontFamily="sans-serif-medium"
                 android:text="现在起身，\n立即出去走走"
-                android:textColor="@color/wake_on_green"
+                android:textColor="@color/wake_ink"
                 android:textSize="32sp" />
 
         </LinearLayout>

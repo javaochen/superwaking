@@ -10,7 +10,7 @@
             </item>
             <item>
                 <shape>
-                    <solid android:color="@color/wake_green" />
+                    <solid android:color="@color/wake_accent" />
                     <corners android:radius="14dp" />
                 </shape>
             </item>

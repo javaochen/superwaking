@@ -26,7 +26,7 @@
                 android:layout_height="wrap_content"
                 android:accessibilityHeading="true"
                 android:fontFamily="sans-serif-medium"
-                android:textColor="@color/wake_on_green"
+                android:textColor="@color/wake_ink"
                 android:textSize="23sp" />
 
             <TextView
@@ -36,7 +36,7 @@
                 android:fontFamily="sans-serif-light"
                 android:fontFeatureSettings="tnum"
                 android:includeFontPadding="false"
-                android:textColor="@color/wake_on_green"
+                android:textColor="@color/wake_ink"
                 android:textSize="56sp" />
 
             <TextView
@@ -44,7 +44,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:textColor="@color/wake_on_green"
+                android:textColor="@color/wake_ink"
                 android:textSize="14sp" />
 
         </LinearLayout>
@@ -113,7 +113,7 @@
             android:layout_marginTop="12dp"
             android:background="@drawable/wake_card"
             android:padding="16dp"
-            android:textColor="@color/wake_green"
+            android:textColor="@color/wake_accent"
             android:textSize="16sp" />
 
     </LinearLayout>
