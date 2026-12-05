@@ -8,5 +8,13 @@ data class Alarm(
     var enabled: Boolean = true,
     var pendingDisableAt: Long = 0L,
     var chainActive: Boolean = false,
-    var nextAt: Long = 0L
-)
+    var nextAt: Long = 0L,
+    var ringStartedAt: Long = 0L,
+    var ringCount: Int = 0
+) {
+    val isTest: Boolean get() = id == TEST_ID
+
+    companion object {
+        const val TEST_ID = 0
+    }
+}

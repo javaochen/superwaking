@@ -9,13 +9,15 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val store = Store(context)
         val now = System.currentTimeMillis()
-        val alarms = store.alarms()
-        if (alarms.isEmpty()) return
+        val timeChanged = intent.action == Intent.ACTION_TIME_CHANGED ||
+            intent.action == Intent.ACTION_TIMEZONE_CHANGED
+        val alarms = store.alarms().filter { timeChanged || !it.isTest }
 
         alarms.forEach { alarm ->
             if (!alarm.enabled) return@forEach
             val triggerAt = when {
-                alarm.chainActive && alarm.nextAt > now -> alarm.nextAt
+                (alarm.isTest || alarm.chainActive) && alarm.nextAt > now -> alarm.nextAt
+                alarm.isTest -> now + 1000L
                 alarm.chainActive -> now + 1000L
                 else -> AlarmScheduler.nextTrigger(alarm.hour, alarm.minute, now)
             }

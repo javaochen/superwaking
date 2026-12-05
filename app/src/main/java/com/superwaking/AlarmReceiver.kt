@@ -3,7 +3,6 @@ package com.superwaking
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 
 /** 闹钟触发：拉起前台服务，并立刻排下一次“链条”。 */
 class AlarmReceiver : BroadcastReceiver() {
@@ -18,9 +17,16 @@ class AlarmReceiver : BroadcastReceiver() {
         if (!alarm.enabled) return
 
         val now = System.currentTimeMillis()
+        if (alarm.nextAt > now) return
+        val service = Intent(context, AlarmService::class.java)
+        if (alarm.isTest && (alarm.ringCount >= 3 || store.activeAlarm()?.isTest == false)) {
+            store.removeTestAlarm()
+            if (store.activeAlarm() == null) context.stopService(service)
+            return
+        }
 
-        // 预约关闭到点：此时才真正关闭，之前一律照常响
-        if (alarm.pendingDisableAt > 0 && now >= alarm.pendingDisableAt) {
+        // 关闭预约只影响尚未开始的响铃。
+        if (!alarm.chainActive && alarm.pendingDisableAt in 1L..alarm.nextAt) {
             alarm.enabled = false
             alarm.pendingDisableAt = 0
             alarm.chainActive = false
@@ -30,21 +36,25 @@ class AlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        store.ringCount += 1
-        Diagnostics.log(context, "alarm_fire id=$id n=${store.ringCount}")
-
+        if (!alarm.isTest && store.findAlarm(Alarm.TEST_ID) != null) {
+            AlarmScheduler.cancel(context, Alarm.TEST_ID)
+            store.removeTestAlarm()
+        }
+        if (!alarm.chainActive) alarm.ringStartedAt = now
+        alarm.ringCount += 1
         alarm.chainActive = true
         alarm.nextAt = now + AlarmScheduler.CHAIN_GAP_MS
         store.updateAlarm(alarm)
-        store.activeAlarmId = id
         AlarmScheduler.schedule(context, alarm)
+        Diagnostics.log(context, "alarm_fire id=$id n=${alarm.ringCount}")
 
-        val app = context.applicationContext
-        val svc = Intent(app, AlarmService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            app.startForegroundService(svc)
-        } else {
-            app.startService(svc)
+        val svc = service.setAction(AlarmService.ACTION_RING)
+        try {
+            context.startForegroundService(svc)
+        } catch (e: IllegalStateException) {
+            Diagnostics.log(context, "service_start_failed id=$id ${e.javaClass.simpleName}")
+        } catch (e: SecurityException) {
+            Diagnostics.log(context, "service_start_failed id=$id ${e.javaClass.simpleName}")
         }
     }
 }

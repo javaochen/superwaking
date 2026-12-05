@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 
@@ -35,12 +36,14 @@ class AlarmService : Service() {
     private val escHandler = Handler(Looper.getMainLooper())
     private var effect: VibrationEffect? = null
 
-    /** 静音截止时间：输入正确前缀时由界面申请，避免打字时打扰别人 */
+    /** 静音截止时间以开机后的单调时钟计算，避免系统时间调整影响倒计时。 */
     private var quietUntil = 0L
+    private var soundScheduled = false
+    private var notificationAlarmId: Int? = null
 
     private val burst = object : Runnable {
         override fun run() {
-            val now = System.currentTimeMillis()
+            val now = SystemClock.elapsedRealtime()
             if (now < quietUntil) {
                 handler.postDelayed(this, (quietUntil - now).coerceAtMost(5_000L))
                 return
@@ -73,7 +76,9 @@ class AlarmService : Service() {
         super.onCreate()
         Diagnostics.log(this, "service_create pid=${android.os.Process.myPid()}")
         createChannel()
+        notificationAlarmId = Store(this).activeAlarm()?.id
         startForeground(NOTIF_ID, buildNotification())
+        if (notificationAlarmId == null) return
         prepareVibration()
         burst.run()
 
@@ -83,13 +88,6 @@ class AlarmService : Service() {
                 setReferenceCounted(false)
                 acquire(30 * 60 * 1000L)
             }
-
-        val store = Store(this)
-        if (store.soundEnabled) {
-            val minutes = store.soundAfterMin.coerceIn(1, 60)
-            escHandler.postDelayed({ escalateToSound() }, minutes * 60_000L)
-            Diagnostics.log(this, "sound_scheduled_in_${minutes}min")
-        }
 
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -101,6 +99,20 @@ class AlarmService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Diagnostics.log(this, "service_cmd action=${intent?.action ?: "null"} startId=$startId")
+        val store = Store(this)
+        val alarm = store.activeAlarm()
+        if (alarm == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!alarm.isTest && store.soundEnabled && !soundScheduled) {
+            soundScheduled = true
+            val minutes = store.soundAfterMin.coerceIn(1, 60)
+            val deadline = alarm.ringStartedAt + minutes * 60_000L
+            escHandler.postDelayed({ escalateToSound() },
+                (deadline - System.currentTimeMillis()).coerceAtLeast(0L))
+            Diagnostics.log(this, "sound_scheduled_in_${minutes}min")
+        }
         when (intent?.action) {
             ACTION_STOP -> {
                 stopSelf()
@@ -108,7 +120,7 @@ class AlarmService : Service() {
             }
             ACTION_QUIET -> {
                 val ms = intent.getLongExtra(EXTRA_QUIET_MS, 0L).coerceIn(1_000L, 30_000L)
-                quietUntil = System.currentTimeMillis() + ms
+                quietUntil = SystemClock.elapsedRealtime() + ms
                 vibrator?.cancel()
                 handler.removeCallbacks(burst)
                 burst.run()
@@ -120,13 +132,22 @@ class AlarmService : Service() {
                 burst.run()
                 return START_STICKY
             }
+            ACTION_RING -> {
+                if (notificationAlarmId != alarm.id) {
+                    quietUntil = 0L
+                    updateNotification(alarm.id)
+                }
+                bringToFront()
+            }
+            ACTION_RING_CHANGED -> updateNotification(alarm.id)
+            null -> if (intent == null) bringToFront()
         }
-        bringToFront()
         return START_STICKY
     }
 
     private fun escalateToSound() {
-        if (!Store(this).soundEnabled) return
+        val store = Store(this)
+        if (!store.soundEnabled || store.activeAlarm()?.isTest != false) return
         Diagnostics.log(this, "escalate_sound")
         SoundAlert.play(this)
     }
@@ -184,11 +205,19 @@ class AlarmService : Service() {
         }
     }
 
+    private fun updateNotification(alarmId: Int) {
+        notificationAlarmId = alarmId
+        try {
+            getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildNotification())
+        } catch (e: SecurityException) {
+            Diagnostics.log(this, "notification_update_failed ${e.javaClass.simpleName}")
+        }
+    }
+
     private fun launchUi() {
         try {
             startActivity(
-                Intent(this, AlarmActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                AlarmActivity.openIntent(this)
             )
         } catch (_: Exception) {
             Diagnostics.log(this, "launch_ui_failed")
@@ -210,14 +239,19 @@ class AlarmService : Service() {
         val pi = PendingIntent.getActivity(
             this,
             2002,
-            Intent(this, AlarmActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            AlarmActivity.openIntent(this),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val alarm = Store(this).activeAlarm()
+        val title = when {
+            alarm == null -> "起床闹钟"
+            alarm.isTest -> "测试响铃"
+            else -> "%02d:%02d  起床时间到了".format(alarm.hour, alarm.minute)
+        }
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("闹钟")
-            .setContentText("输入句子才能关闭")
+            .setContentTitle(title)
+            .setContentText("点这里打开响铃页，输入句子停止响铃")
             .setCategory(Notification.CATEGORY_ALARM)
             .setOngoing(true)
             .setAutoCancel(false)
@@ -230,6 +264,8 @@ class AlarmService : Service() {
     companion object {
         const val NOTIF_ID = 9001
         const val CHANNEL_ID = "alarm_ring"
+        const val ACTION_RING = "com.superwaking.action.SERVICE_RING"
+        const val ACTION_RING_CHANGED = "com.superwaking.action.RING_CHANGED"
         const val ACTION_STOP = "com.superwaking.action.STOP"
         const val ACTION_QUIET = "com.superwaking.action.QUIET"
         const val ACTION_LOUD = "com.superwaking.action.LOUD"

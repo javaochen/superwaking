@@ -2,7 +2,9 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:background="@color/wake_canvas"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -10,155 +12,245 @@
         android:orientation="vertical"
         android:padding="20dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="SuperWaking"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/status"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="6dp"
-            android:textSize="14sp" />
+            android:background="@drawable/wake_hero"
+            android:orientation="vertical"
+            android:padding="22dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:text="@string/app_name"
+                android:textColor="@color/wake_on_green"
+                android:textSize="32sp" />
+
+            <TextView
+                android:id="@+id/status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@color/wake_on_green"
+                android:textSize="14sp" />
+
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/alarmList"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingTop="8dp" />
+            android:layout_marginTop="12dp"
+            android:orientation="vertical" />
 
         <Button
             android:id="@+id/btnAdd"
+            style="@style/WakeButton.Primary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="添加闹钟（不需要口令）" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingTop="12dp"
-            android:text="关闭闹钟时必须逐字输入的句子" />
-
-        <EditText
-            android:id="@+id/sentence"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="例如：我起来了，今天要完成X"
-            android:inputType="text" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingTop="12dp"
-            android:text="明天起床后第一件事（睡前写，响铃时显示）" />
-
-        <EditText
-            android:id="@+id/contract"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="例如：把高数作业第一题做完"
-            android:inputType="text" />
-
-        <CheckBox
-            android:id="@+id/soundEnabled"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="响太久就出声（闹钟音量最大化）" />
+            android:text="添加闹钟" />
 
         <LinearLayout
+            style="@style/WakeCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_marginTop="24dp">
+
+            <TextView
+                style="@style/WakeSectionTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="起床任务" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="响满 " />
+                android:layout_marginTop="14dp"
+                android:labelFor="@id/sentence"
+                android:text="结束响铃时输入的句子" />
 
             <EditText
-                android:id="@+id/soundMinutes"
-                android:layout_width="64dp"
+                android:id="@+id/sentence"
+                style="@style/WakeField"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:inputType="number"
-                android:maxLength="2"
-                android:text="5" />
+                android:layout_marginTop="6dp"
+                android:hint="例如：我起来了，今天的事我自己负责"
+                android:inputType="textCapSentences|textMultiLine"
+                android:maxLines="4" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text=" 分钟仍未被关闭，开始播放闹铃" />
+                android:layout_marginTop="14dp"
+                android:labelFor="@id/contract"
+                android:text="明天起床后第一件事" />
+
+            <EditText
+                android:id="@+id/contract"
+                style="@style/WakeField"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:hint="例如：出门走五分钟"
+                android:inputType="textCapSentences|textMultiLine"
+                android:maxLines="4" />
+
+            <CheckBox
+                android:id="@+id/soundEnabled"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:minHeight="48dp"
+                android:text="迟迟未完成时播放闹铃（最大音量）" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/soundMinutes"
+                    style="@style/WakeField"
+                    android:layout_width="62dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:inputType="number"
+                    android:maxLength="2" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:labelFor="@id/soundMinutes"
+                    android:text="分钟后开始播放闹铃"
+                    android:textColor="@color/wake_muted" />
+
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btnSave"
+                style="@style/WakeButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="保存起床设置" />
+
         </LinearLayout>
 
-        <Button
-            android:id="@+id/btnSoundTest"
+        <LinearLayout
+            style="@style/WakeCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="测试声音 10 秒（先调成静音再试）" />
+            android:layout_marginTop="16dp">
 
-        <Button
-            android:id="@+id/btnTest"
+            <TextView
+                style="@style/WakeSectionTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="响铃测试" />
+
+            <Button
+                android:id="@+id/btnNow"
+                style="@style/WakeButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="全流程测试（约 5 秒后响）" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnTest"
+                    style="@style/WakeButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:text="测试振动" />
+
+                <Button
+                    android:id="@+id/btnSoundTest"
+                    style="@style/WakeButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="测试声音" />
+
+            </LinearLayout>
+
+        </LinearLayout>
+
+        <LinearLayout
+            style="@style/WakeCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="测试振动 8 秒" />
+            android:layout_marginTop="16dp">
 
-        <Button
-            android:id="@+id/btnNow"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="立即测试全流程（5 秒后响）" />
+            <TextView
+                style="@style/WakeSectionTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="权限与诊断" />
 
-        <Button
-            android:id="@+id/btnSave"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="保存设置" />
+            <TextView
+                android:id="@+id/perms"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:lineSpacingExtra="3dp"
+                android:textColor="@color/wake_muted"
+                android:textSize="14sp" />
 
-        <Button
-            android:id="@+id/btnPerms"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="检查 / 申请权限" />
+            <Button
+                android:id="@+id/btnPerms"
+                style="@style/WakeButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="检查或申请权限" />
 
-        <Button
-            android:id="@+id/btnUpdate"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="检查更新" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Honor 请允许自启动和后台活动，并解除电池优化限制。"
+                android:textColor="@color/wake_muted"
+                android:textSize="13sp" />
 
-        <TextView
-            android:id="@+id/perms"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="12dp"
-            android:textSize="13sp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="诊断记录"
+                android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingTop="16dp"
-            android:text="诊断记录"
-            android:textStyle="bold" />
+            <TextView
+                android:id="@+id/diag"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="monospace"
+                android:textColor="@color/wake_muted"
+                android:textIsSelectable="true"
+                android:textSize="12sp" />
 
-        <TextView
-            android:id="@+id/diag"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:textIsSelectable="true"
-            android:textSize="11sp" />
+            <Button
+                android:id="@+id/btnUpdate"
+                style="@style/WakeButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="检查更新" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="16dp"
-            android:textSize="12sp"
-            android:text="提示：先在 Honor 设置里允许本应用「自启动」「后台活动」，并关闭电池优化限制，否则夜间可能不响。" />
-
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

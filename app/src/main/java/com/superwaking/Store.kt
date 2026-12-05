@@ -1,6 +1,7 @@
 package com.superwaking
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -12,7 +13,8 @@ class Store(context: Context) {
     // ---------------- 全局设置 ----------------
 
     var sentence: String
-        get() = sp.getString("sentence", "") ?: ""
+        get() = sp.getString("sentence", null)
+            ?.takeIf { it.isNotBlank() } ?: appContext.getString(R.string.default_sentence)
         set(v) = sp.edit().putString("sentence", v).apply()
 
     /** 睡前写的“明天起床后第一件事” */
@@ -24,7 +26,7 @@ class Store(context: Context) {
         get() = sp.getLong("contractAt", 0L)
         set(v) = sp.edit().putLong("contractAt", v).apply()
 
-    /** 连续“第一次响铃就完成”的天数 */
+    /** 连续在第一轮响铃完成的次数。 */
     var streak: Int
         get() = sp.getInt("streak", 0)
         set(v) = sp.edit().putInt("streak", v).apply()
@@ -42,16 +44,6 @@ class Store(context: Context) {
     var soundAfterMin: Int
         get() = sp.getInt("soundAfterMin", 5)
         set(v) = sp.edit().putInt("soundAfterMin", v).apply()
-
-    /** 本次响铃已经是第几次（跨闹钟共享，用于界面与连续天数） */
-    var ringCount: Int
-        get() = sp.getInt("ringCount", 0)
-        set(v) = sp.edit().putInt("ringCount", v).apply()
-
-    /** 当前正在响的闹钟 id；响铃界面据此知道该重排哪一个 */
-    var activeAlarmId: Int
-        get() = sp.getInt("activeAlarmId", -1)
-        set(v) = sp.edit().putInt("activeAlarmId", v).apply()
 
     /** 上次检查更新的时间戳，用于 24 小时节流 */
     var lastCheck: Long
@@ -76,8 +68,10 @@ class Store(context: Context) {
                         enabled = o.optBoolean("on", true),
                         pendingDisableAt = o.optLong("offAt", 0L),
                         chainActive = o.optBoolean("chain", false),
-                        nextAt = o.optLong("next", 0L)
-                    )
+                        nextAt = o.optLong("next", 0L),
+                        ringStartedAt = o.optLong("ringStartedAt", 0L),
+                        ringCount = o.optInt("ringCount", 0)
+                    ).apply { restoreLegacyRing() }
                 )
             }
             list
@@ -99,12 +93,26 @@ class Store(context: Context) {
                     .put("offAt", a.pendingDisableAt)
                     .put("chain", a.chainActive)
                     .put("next", a.nextAt)
+                    .put("ringStartedAt", a.ringStartedAt)
+                    .put("ringCount", a.ringCount)
             )
         }
         sp.edit().putString("alarms", arr.toString()).apply()
     }
 
     fun findAlarm(id: Int): Alarm? = alarms().firstOrNull { it.id == id }
+
+    fun activeAlarm(): Alarm? = alarms().filter { it.enabled && it.chainActive }
+        .minWithOrNull(compareBy<Alarm>({ it.isTest }, { it.ringStartedAt }, { it.id }))
+
+    fun observeAlarms(onChange: () -> Unit): SharedPreferences.OnSharedPreferenceChangeListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "alarms") onChange()
+        }.also { sp.registerOnSharedPreferenceChangeListener(it) }
+
+    fun stopObservingAlarms(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.unregisterOnSharedPreferenceChangeListener(listener)
+    }
 
     fun updateAlarm(alarm: Alarm) {
         val list = alarms()
@@ -114,6 +122,18 @@ class Store(context: Context) {
     }
 
     fun newAlarmId(): Int = (alarms().maxOfOrNull { it.id } ?: 0) + 1
+
+    fun removeTestAlarm() {
+        saveAlarms(alarms().filterNot { it.isTest })
+    }
+
+    private fun Alarm.restoreLegacyRing() {
+        if (!chainActive || ringCount > 0) return
+        ringCount = if (sp.getInt("activeAlarmId", 1) == id) {
+            sp.getInt("ringCount", 1).coerceAtLeast(1)
+        } else 1
+        ringStartedAt = (nextAt - ringCount * AlarmScheduler.CHAIN_GAP_MS).coerceAtLeast(1L)
+    }
 
     /**
      * 旧版本只有一个闹钟，存在 enabled/hour/minute 等字段里。
@@ -132,7 +152,7 @@ class Store(context: Context) {
                     pendingDisableAt = sp.getLong("pendingDisableAt", 0L),
                     chainActive = sp.getBoolean("chain", false),
                     nextAt = sp.getLong("nextAt", 0L)
-                )
+                ).apply { restoreLegacyRing() }
             )
         }
         saveAlarms(list)
