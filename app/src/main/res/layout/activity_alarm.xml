@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/alarmScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/wake_canvas"
@@ -104,6 +105,14 @@
                 android:text="结束测试"
                 android:visibility="gone" />
 
+            <Button
+                android:id="@+id/btnChoosePrompt"
+                style="@style/WakeButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="选一篇起床提示" />
+
         </LinearLayout>
 
         <TextView
@@ -115,6 +124,62 @@
             android:padding="16dp"
             android:textColor="@color/wake_accent"
             android:textSize="16sp" />
+
+        <LinearLayout
+            android:id="@+id/promptCard"
+            style="@style/WakeCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp">
+
+            <TextView
+                android:id="@+id/promptTitle"
+                style="@style/WakeSectionTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityHeading="true" />
+
+            <TextView
+                android:id="@+id/promptBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:accessibilityLiveRegion="polite"
+                android:lineSpacingExtra="4dp"
+                android:textColor="@color/wake_ink"
+                android:textSize="16sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/promptPrevious"
+                    style="@style/WakeButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="上一篇" />
+
+                <Button
+                    android:id="@+id/promptPage"
+                    style="@style/WakeButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="6dp"
+                    android:layout_weight="1" />
+
+                <Button
+                    android:id="@+id/promptNext"
+                    style="@style/WakeButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="下一篇" />
+
+            </LinearLayout>
+        </LinearLayout>
 
     </LinearLayout>
 </ScrollView>

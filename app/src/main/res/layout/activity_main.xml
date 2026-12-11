@@ -152,6 +152,42 @@
                 style="@style/WakeSectionTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:text="扫码起床" />
+
+            <TextView
+                android:id="@+id/qrStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="@color/wake_muted"
+                android:textSize="14sp" />
+
+            <CheckBox
+                android:id="@+id/qrEnabled"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="输完句子后还要扫码" />
+
+            <Button
+                android:id="@+id/btnBindQr"
+                style="@style/WakeButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="绑定二维码" />
+
+        </LinearLayout>
+
+        <LinearLayout
+            style="@style/WakeCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp">
+
+            <TextView
+                style="@style/WakeSectionTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:text="响铃测试" />
 
             <Button

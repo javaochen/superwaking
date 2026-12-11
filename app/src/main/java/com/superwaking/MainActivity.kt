@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private lateinit var contractField: EditText
     private lateinit var alarmList: LinearLayout
     private val uiHandler = Handler(Looper.getMainLooper())
+    private var qrDialog: AlertDialog? = null
     private var alarmObserver: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +64,17 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btnNow).setOnClickListener { testRing() }
         findViewById<Button>(R.id.btnSoundTest).setOnClickListener { testSound() }
         findViewById<Button>(R.id.btnPerms).setOnClickListener { permissionsFlow() }
+        findViewById<Button>(R.id.btnBindQr).setOnClickListener {
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                bindWakeQr()
+            } else {
+                requestPermissions(arrayOf(Manifest.permission.CAMERA), WakeQr.CAMERA_REQUEST)
+            }
+        }
+        findViewById<CheckBox>(R.id.qrEnabled).setOnClickListener { view ->
+            store.wakeQrEnabled = (view as CheckBox).isChecked
+            refreshQrSettings()
+        }
         findViewById<CheckBox>(R.id.soundEnabled).isChecked = store.soundEnabled
         findViewById<EditText>(R.id.soundMinutes).setText(store.soundAfterMin.toString())
 
@@ -98,6 +110,12 @@ class MainActivity : Activity() {
             store.contractAt = System.currentTimeMillis()
         }
         super.onPause()
+    }
+
+    override fun onStop() {
+        qrDialog?.dismiss()
+        qrDialog = null
+        super.onStop()
     }
 
     private fun openActiveAlarm(): Boolean {
@@ -209,11 +227,42 @@ class MainActivity : Activity() {
         }
 
         findViewById<Button>(R.id.btnNow).isEnabled = store.findAlarm(Alarm.TEST_ID) == null
+        refreshQrSettings()
         refreshPermissions()
         findViewById<TextView>(R.id.diag).text = Diagnostics.tail(this, 12)
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun refreshQrSettings() {
+        val bound = store.wakeQrDigest != null
+        findViewById<CheckBox>(R.id.qrEnabled).apply {
+            isEnabled = bound
+            isChecked = store.wakeQrEnabled
+        }
+        findViewById<TextView>(R.id.qrStatus).text = if (bound) {
+            if (store.wakeQrEnabled) "已启用。响铃时需扫描已绑定的二维码。" else "已绑定，扫码未启用。"
+        } else {
+            "可选。先选一张放在床边够不着的位置，再用相机绑定。"
+        }
+        findViewById<Button>(R.id.btnBindQr).text = if (bound) "更换二维码" else "绑定二维码"
+    }
+
+    private fun bindWakeQr() {
+        if (openActiveAlarm()) return
+        qrDialog?.dismiss()
+        qrDialog = QrScanner(
+            this,
+            "绑定起床二维码",
+            accept = { text ->
+                store.wakeQrDigest = WakeQr.digest(text)
+                refreshQrSettings()
+                toast("二维码已绑定")
+                true
+            },
+            onUnavailable = { toast("相机暂时不可用，请稍后重试") }
+        ).show()
+    }
 
     /**
      * 改时间：提前 = 加强，直接生效；推后 = 放宽，需要口令。
@@ -448,6 +497,11 @@ class MainActivity : Activity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == WakeQr.CAMERA_REQUEST) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) bindWakeQr()
+            else toast("允许使用相机后才能绑定二维码")
+            return
+        }
         refresh()
     }
 

@@ -26,6 +26,16 @@ class Store(context: Context) {
         get() = sp.getLong("contractAt", 0L)
         set(v) = sp.edit().putLong("contractAt", v).apply()
 
+    var wakeQrDigest: String?
+        get() = sp.getString("wakeQrDigest", null)
+        set(value) {
+            sp.edit().putString("wakeQrDigest", value).apply()
+        }
+
+    var wakeQrEnabled: Boolean
+        get() = wakeQrDigest != null && sp.getBoolean("wakeQrEnabled", false)
+        set(value) = sp.edit().putBoolean("wakeQrEnabled", value && wakeQrDigest != null).apply()
+
     /** 连续在第一轮响铃完成的次数。 */
     var streak: Int
         get() = sp.getInt("streak", 0)
