@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     private lateinit var alarmList: LinearLayout
     private val uiHandler = Handler(Looper.getMainLooper())
     private var qrDialog: AlertDialog? = null
+    private var promptReader: WakePromptReader? = null
     private var alarmObserver: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,6 +65,10 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btnNow).setOnClickListener { testRing() }
         findViewById<Button>(R.id.btnSoundTest).setOnClickListener { testSound() }
         findViewById<Button>(R.id.btnPerms).setOnClickListener { permissionsFlow() }
+        findViewById<Button>(R.id.btnBrowsePrompts).setOnClickListener {
+            promptReader?.close()
+            promptReader = WakePromptReader(this).also { it.open() }
+        }
         findViewById<Button>(R.id.btnBindQr).setOnClickListener {
             if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                 bindWakeQr()
@@ -113,6 +118,8 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        promptReader?.close()
+        promptReader = null
         qrDialog?.dismiss()
         qrDialog = null
         super.onStop()

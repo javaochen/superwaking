@@ -48,6 +48,17 @@
                 android:textColor="@color/wake_ink"
                 android:textSize="14sp" />
 
+            <TextView
+                android:id="@+id/promptLead"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:lines="2"
+                android:textColor="@color/wake_accent"
+                android:textSize="19sp" />
+
         </LinearLayout>
 
         <LinearLayout
@@ -57,10 +68,10 @@
             android:layout_marginTop="12dp">
 
             <TextView
+                android:id="@+id/taskInstruction"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:labelFor="@id/input"
-                android:text="输入这句话，完成后停止响铃"
                 android:textColor="@color/wake_muted"
                 android:textSize="15sp" />
 
@@ -140,11 +151,26 @@
                 android:accessibilityHeading="true" />
 
             <TextView
+                android:id="@+id/promptAction"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="sans-serif-medium"
+                android:textColor="@color/wake_accent"
+                android:textSize="17sp" />
+
+            <Button
+                android:id="@+id/promptRotation"
+                style="@style/WakeButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" />
+
+            <TextView
                 android:id="@+id/promptBody"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:accessibilityLiveRegion="polite"
                 android:lineSpacingExtra="4dp"
                 android:textColor="@color/wake_ink"
                 android:textSize="16sp" />

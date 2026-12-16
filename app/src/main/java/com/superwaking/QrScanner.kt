@@ -42,6 +42,7 @@ internal class QrScanner(
     private val accept: (String) -> Boolean,
     private val onUnavailable: () -> Unit,
     message: String = "把二维码放进取景框。",
+    private val mismatchMessage: String = "这不是已绑定的二维码，请对准绑定的那张。",
     private val onClosed: () -> Unit = {}
 ) : TextureView.SurfaceTextureListener {
     private val main = Handler(Looper.getMainLooper())
@@ -191,7 +192,7 @@ internal class QrScanner(
             if (!dialog.isShowing || frames !== reader || text == lastRead) return@post
             lastRead = text
             if (accept(text)) dialog.dismiss()
-            else dialog.setMessage("这不是已绑定的二维码，请对准绑定的那张。")
+            else dialog.setMessage(mismatchMessage)
         }
     }
 

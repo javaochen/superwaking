@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
@@ -17,8 +19,10 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.TextView
+import kotlin.random.Random
 
 private const val QUIET_MS = 30_000L
+private const val PROMPT_ROTATION_MS = 18_000L
 
 /**
  * 响铃界面：覆盖锁屏、常亮、吞掉返回键。
@@ -34,10 +38,14 @@ class AlarmActivity : Activity() {
     private lateinit var error: TextView
     private var displayedAlarm: Alarm? = null
     private var alarmObserver: SharedPreferences.OnSharedPreferenceChangeListener? = null
-    private var qrDialog: AlertDialog? = null
+    private var activeDialog: AlertDialog? = null
     private var promptPage = 0
-    private lateinit var promptTitles: Array<String>
-    private lateinit var promptBodies: Array<String>
+    private lateinit var prompts: List<WakePrompt>
+    private var promptPaused = false
+    private var promptFrozen = false
+    private val remainingPrompts = mutableListOf<Int>()
+    private val promptHandler = Handler(Looper.getMainLooper())
+    private val rotatePrompt = Runnable { advancePrompt() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,13 +68,30 @@ class AlarmActivity : Activity() {
         store = Store(this)
         input = findViewById(R.id.input)
         error = findViewById(R.id.error)
-        promptTitles = resources.getStringArray(R.array.wake_prompt_titles)
-        promptBodies = resources.getStringArray(R.array.wake_prompt_bodies)
-        promptPage = (savedInstanceState?.getInt("promptPage") ?: 0).coerceIn(promptTitles.indices)
+        prompts = WakePrompt.load(resources)
+        val current = store.activeAlarm()
+        if (savedInstanceState != null && current != null &&
+            current.id == savedInstanceState.getInt("promptAlarmId", -1) &&
+            current.ringStartedAt == savedInstanceState.getLong("promptRingAt")
+        ) {
+            promptPage = savedInstanceState.getInt("promptPage").coerceIn(prompts.indices)
+            promptPaused = savedInstanceState.getBoolean("promptPaused")
+            promptFrozen = savedInstanceState.getBoolean("promptFrozen")
+            savedInstanceState.getIntArray("remainingPrompts")?.forEach {
+                if (it in prompts.indices && it != promptPage) remainingPrompts.add(it)
+            }
+        } else {
+            promptPage = Random.nextInt(prompts.size)
+        }
         findViewById<Button>(R.id.btnChoosePrompt).setOnClickListener { showPromptPicker() }
         findViewById<Button>(R.id.promptPrevious).setOnClickListener { selectPromptPage(promptPage - 1) }
         findViewById<Button>(R.id.promptNext).setOnClickListener { selectPromptPage(promptPage + 1) }
         findViewById<Button>(R.id.promptPage).setOnClickListener { showPromptPicker() }
+        findViewById<Button>(R.id.promptRotation).setOnClickListener {
+            promptPaused = !promptPaused
+            showPrompt()
+            schedulePromptRotation()
+        }
         showPrompt()
 
         // 打字就安静 30 秒：手在动说明人醒了，没必要继续吵别人。
@@ -75,6 +100,7 @@ class AlarmActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
+                schedulePromptRotation()
                 if (s.isNullOrEmpty()) return
                 error.text = ""
                 quietActive = true
@@ -84,6 +110,14 @@ class AlarmActivity : Activity() {
 
         findViewById<Button>(R.id.btnDone).setOnClickListener {
             if (normalize(input.text.toString()) == normalize(store.sentence)) {
+                val next = store.activeAlarm()
+                if (displayedAlarm?.sameRing(next) != true) {
+                    showActiveAlarm()
+                    return@setOnClickListener
+                }
+                promptFrozen = true
+                showPrompt()
+                schedulePromptRotation()
                 val expectedQr = store.wakeQrDigest.takeIf { store.wakeQrEnabled }
                 if (expectedQr == null) completeAlarm() else scanToComplete(expectedQr)
             } else {
@@ -92,19 +126,49 @@ class AlarmActivity : Activity() {
             }
         }
         findViewById<Button>(R.id.btnExitTest).setOnClickListener {
-            if (displayedAlarm?.isTest == true) completeAlarm()
+            if (displayedAlarm?.isTest == true) completeAlarm(showTestCompletion = false)
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("promptPage", promptPage)
+        outState.putBoolean("promptPaused", promptPaused)
+        outState.putBoolean("promptFrozen", promptFrozen)
+        outState.putIntArray("remainingPrompts", remainingPrompts.toIntArray())
+        displayedAlarm?.let {
+            outState.putInt("promptAlarmId", it.id)
+            outState.putLong("promptRingAt", it.ringStartedAt)
+        }
         super.onSaveInstanceState(outState)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        schedulePromptRotation()
+    }
+
+    private fun schedulePromptRotation() {
+        promptHandler.removeCallbacks(rotatePrompt)
+        if (alarmObserver != null && prompts.size > 1 && hasWindowFocus() &&
+            !promptPaused && !promptFrozen && input.text.isEmpty()
+        ) {
+            promptHandler.postDelayed(rotatePrompt, PROMPT_ROTATION_MS)
+        }
+    }
+
+    private fun advancePrompt() {
+        if (remainingPrompts.isEmpty()) {
+            remainingPrompts.addAll(prompts.indices.filter { it != promptPage }.shuffled())
+        }
+        promptPage = remainingPrompts.removeAt(remainingPrompts.lastIndex)
+        showPrompt()
+        schedulePromptRotation()
+    }
+
     private fun showPromptPicker() {
-        AlertDialog.Builder(this)
+        activeDialog = AlertDialog.Builder(this)
             .setTitle("现在更像哪种情况？")
-            .setSingleChoiceItems(promptTitles, promptPage) { dialog, page ->
+            .setSingleChoiceItems(prompts.map { it.title }.toTypedArray(), promptPage) { dialog, page ->
                 dialog.dismiss()
                 getSystemService(InputMethodManager::class.java)
                     .hideSoftInputFromWindow(input.windowToken, 0)
@@ -115,29 +179,53 @@ class AlarmActivity : Activity() {
     }
 
     private fun selectPromptPage(page: Int) {
-        promptPage = page.coerceIn(promptTitles.indices)
+        promptPaused = true
+        promptPage = page.coerceIn(prompts.indices)
+        remainingPrompts.remove(promptPage)
         showPrompt()
+        schedulePromptRotation()
+        scrollToPrompt()
+    }
+
+    private fun scrollToPrompt() {
         val scroll = findViewById<ScrollView>(R.id.alarmScroll)
         val card = findViewById<View>(R.id.promptCard)
         scroll.post { scroll.smoothScrollTo(0, card.top) }
     }
 
     private fun showPrompt() {
-        findViewById<TextView>(R.id.promptTitle).text = promptTitles[promptPage]
-        findViewById<TextView>(R.id.promptBody).text = promptBodies[promptPage]
-        findViewById<Button>(R.id.promptPage).text = "目录 ${promptPage + 1}/${promptTitles.size}"
+        val prompt = prompts[promptPage]
+        val needsQr = store.wakeQrEnabled
+        findViewById<TextView>(R.id.taskInstruction).text =
+            if (needsQr) "输入这句话，再扫已绑定的二维码" else "输入这句话，完成后停止响铃"
+        findViewById<Button>(R.id.btnDone).text =
+            if (needsQr) "验证句子并扫码" else "完成起床任务"
+        findViewById<TextView>(R.id.promptLead).text = prompt.action
+        findViewById<TextView>(R.id.promptTitle).text = prompt.title
+        findViewById<TextView>(R.id.promptAction).text = prompt.action
+        findViewById<TextView>(R.id.promptBody).text = prompt.body
+        findViewById<Button>(R.id.promptPage).text = "目录 ${promptPage + 1}/${prompts.size}"
         findViewById<Button>(R.id.promptPrevious).isEnabled = promptPage > 0
-        findViewById<Button>(R.id.promptNext).isEnabled = promptPage < promptTitles.lastIndex
+        findViewById<Button>(R.id.promptNext).isEnabled = promptPage < prompts.lastIndex
+        findViewById<Button>(R.id.promptRotation).apply {
+            text = when {
+                promptFrozen -> "已停止自动切换"
+                promptPaused -> "恢复随机切换"
+                else -> "暂停随机切换"
+            }
+            isEnabled = !promptFrozen
+        }
     }
 
     private fun scanToComplete(expectedQr: String) {
         val alarm = displayedAlarm ?: return
+        val action = prompts[promptPage].action
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
         quietActive = true
         tellService(AlarmService.ACTION_QUIET, QUIET_MS)
 
         var accepted = false
-        qrDialog = QrScanner(
+        activeDialog = QrScanner(
             this,
             "走到二维码前扫描",
             accept = { text ->
@@ -147,9 +235,9 @@ class AlarmActivity : Activity() {
             },
             onUnavailable = {
                 if (!isFinishing && alarm.sameRing(store.activeAlarm())) {
-                    qrDialog = AlertDialog.Builder(this)
+                    activeDialog = AlertDialog.Builder(this)
                         .setTitle("相机暂时不可用")
-                        .setMessage("句子已经验证，可以仅本次用句子完成。")
+                        .setMessage("$action\n\n句子已经验证，可以仅本次用句子完成。")
                         .setPositiveButton("仅本次用句子完成") { _, _ ->
                             if (alarm.sameRing(store.activeAlarm())) completeAlarm()
                         }
@@ -157,7 +245,8 @@ class AlarmActivity : Activity() {
                         .show()
                 }
             },
-            message = "振动暂缓 30 秒。走到二维码前，把它放进取景框。",
+            message = "$action\n\n振动暂缓 30 秒，请对准绑定的二维码。",
+            mismatchMessage = "$action\n\n请对准已绑定的那张二维码。",
             onClosed = {
                 if (!accepted && alarm.sameRing(store.activeAlarm())) resumeVibration()
             }
@@ -178,6 +267,7 @@ class AlarmActivity : Activity() {
         alarmObserver = store.observeAlarms {
             input.post { if (alarmObserver != null && !isFinishing) showActiveAlarm() }
         }
+        schedulePromptRotation()
         try {
             startService(Intent(this, AlarmService::class.java))
         } catch (e: Exception) {
@@ -198,15 +288,19 @@ class AlarmActivity : Activity() {
         }
         val previous = displayedAlarm
         if (previous?.sameRing(alarm) != true) {
-            qrDialog?.dismiss()
-            qrDialog = null
+            activeDialog?.dismiss()
+            activeDialog = null
             if (previous != null) {
-                promptPage = 0
+                promptPage = Random.nextInt(prompts.size)
+                promptPaused = false
+                promptFrozen = false
+                remainingPrompts.clear()
                 showPrompt()
             }
             input.setText("")
             error.text = ""
             resumeVibration()
+            schedulePromptRotation()
         }
         displayedAlarm = alarm
         findViewById<TextView>(R.id.ringTitle).text =
@@ -217,8 +311,6 @@ class AlarmActivity : Activity() {
         }
         findViewById<TextView>(R.id.count).text = "第 ${alarm.ringCount} 次响铃"
         findViewById<TextView>(R.id.target).text = store.sentence
-        findViewById<Button>(R.id.btnDone).text =
-            if (store.wakeQrEnabled) "验证句子并扫码" else "完成起床任务"
         val freshContract = !alarm.isTest && store.contract.isNotBlank() &&
             System.currentTimeMillis() - store.contractAt < 36 * 60 * 60 * 1000L
         findViewById<TextView>(R.id.contract).apply {
@@ -233,8 +325,9 @@ class AlarmActivity : Activity() {
     override fun onStop() {
         alarmObserver?.let { store.stopObservingAlarms(it) }
         alarmObserver = null
-        qrDialog?.dismiss()
-        qrDialog = null
+        promptHandler.removeCallbacks(rotatePrompt)
+        activeDialog?.dismiss()
+        activeDialog = null
         super.onStop()
         Diagnostics.log(this, "activity_stop done=$done")
         // 人离开输入界面就恢复振动，静音只服务于“正在打字”
@@ -262,7 +355,7 @@ class AlarmActivity : Activity() {
         // 故意什么都不做：返回键不能关闹钟
     }
 
-    private fun completeAlarm() {
+    private fun completeAlarm(showTestCompletion: Boolean = true) {
         val alarm = store.activeAlarm()
         val displayed = displayedAlarm
         if (alarm == null || displayed?.sameRing(alarm) != true) {
@@ -299,12 +392,8 @@ class AlarmActivity : Activity() {
         done = true
         getSystemService(NotificationManager::class.java).cancel(AlarmService.NOTIF_ID)
         stopService(Intent(this, AlarmService::class.java))
-        if (!alarm.isTest) {
-            startActivity(
-                Intent(this, DoneActivity::class.java)
-                    .putExtra("ringCount", rings)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            )
+        if (!alarm.isTest || showTestCompletion) {
+            startActivity(DoneActivity.openIntent(this, rings, prompts[promptPage], alarm.isTest))
         }
         finish()
     }

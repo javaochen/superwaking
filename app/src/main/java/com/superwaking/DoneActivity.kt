@@ -1,12 +1,14 @@
 package com.superwaking
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
@@ -23,6 +25,7 @@ class DoneActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var action: Button
     private var readyAt = 0L
+    private var promptReader: WakePromptReader? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,30 +37,43 @@ class DoneActivity : Activity() {
         setContentView(R.layout.activity_done)
         action = findViewById(R.id.action)
         action.setOnClickListener { finish() }
+        findViewById<Button>(R.id.btnReadMorePrompts).setOnClickListener {
+            promptReader?.close()
+            promptReader = WakePromptReader(this).also { it.open(intent.getStringExtra("promptTitle")) }
+        }
         showCompletion(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        promptReader?.close()
         setIntent(intent)
         showCompletion(intent)
     }
 
     private fun showCompletion(intent: Intent) {
         val store = Store(this)
+        val isTest = intent.getBooleanExtra("isTest", false)
         findViewById<TextView>(R.id.date).text =
             SimpleDateFormat("M 月 d 日 EEEE", Locale.CHINA).format(Date())
 
-        val freshContract = store.contract.isNotBlank() &&
+        val promptAction = intent.getStringExtra("promptAction")
+        findViewById<TextView>(R.id.doneHeading).text =
+            promptAction ?: "现在起身，\n立即出去走走"
+        findViewById<View>(R.id.donePromptCard).visibility =
+            if (promptAction == null) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.donePromptTitle).text = intent.getStringExtra("promptTitle")
+        findViewById<TextView>(R.id.donePromptBody).text = intent.getStringExtra("promptBody")
+
+        val freshContract = !isTest && store.contract.isNotBlank() &&
             System.currentTimeMillis() - store.contractAt < 36 * 60 * 60 * 1000L
-        findViewById<TextView>(R.id.contract).text = if (freshContract) {
-            store.contract
-        } else {
-            "离开床边，走几步。"
+        findViewById<TextView>(R.id.contract).apply {
+            visibility = if (freshContract) View.VISIBLE else View.GONE
+            text = "昨晚写下的第一步：${store.contract}"
         }
 
         val n = intent.getIntExtra("ringCount", 1)
-        findViewById<TextView>(R.id.stats).text = buildString {
+        findViewById<TextView>(R.id.stats).text = if (isTest) "测试完成" else buildString {
             if (n <= 1) append("首次响铃就完成了。") else append("这次响了 $n 轮。")
             if (store.streak > 1) append("\n连续 ${store.streak} 次在第一轮完成。")
         }
@@ -89,5 +105,22 @@ class DoneActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
+    }
+
+    override fun onStop() {
+        promptReader?.close()
+        promptReader = null
+        super.onStop()
+    }
+
+    companion object {
+        internal fun openIntent(context: Context, rings: Int, prompt: WakePrompt, isTest: Boolean): Intent =
+            Intent(context, DoneActivity::class.java)
+                .putExtra("ringCount", rings)
+                .putExtra("isTest", isTest)
+                .putExtra("promptTitle", prompt.title)
+                .putExtra("promptAction", prompt.action)
+                .putExtra("promptBody", prompt.body)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 }

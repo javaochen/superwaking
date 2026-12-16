@@ -51,6 +51,14 @@
             android:layout_height="wrap_content"
             android:text="添加闹钟" />
 
+        <Button
+            android:id="@+id/btnBrowsePrompts"
+            style="@style/WakeButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="浏览起床提示" />
+
         <LinearLayout
             style="@style/WakeCard"
             android:layout_width="match_parent"

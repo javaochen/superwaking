@@ -28,12 +28,12 @@
                 android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/doneHeading"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:accessibilityHeading="true"
                 android:fontFamily="sans-serif-medium"
-                android:text="现在起身，\n立即出去走走"
                 android:textColor="@color/wake_ink"
                 android:textSize="32sp" />
 
@@ -66,6 +66,38 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
                 android:text="我已经站起来了" />
+
+            <Button
+                android:id="@+id/btnReadMorePrompts"
+                style="@style/WakeButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="浏览其他起床提示" />
+
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/donePromptCard"
+            style="@style/WakeCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp">
+
+            <TextView
+                android:id="@+id/donePromptTitle"
+                style="@style/WakeSectionTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/donePromptBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:lineSpacingExtra="4dp"
+                android:textColor="@color/wake_ink"
+                android:textSize="16sp" />
 
         </LinearLayout>
     </LinearLayout>
