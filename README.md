@@ -84,6 +84,7 @@ Honor 系统设置里仍可关闭振动/强停进程，属物理边界。
 
 - 版本号在 `version.properties`，`versionCode` 必须递增。
 - 应用启动后每 24 小时静默检查一次 `api.github.com/repos/javaochen/superwaking/releases/latest`，也可点「检查更新」。
+- API 返回 403（共享出口 IP 的匿名配额耗尽）或失败时，自动退回网页通道：`github.com/.../releases/latest` 的 302 Location 取 tag，再按命名约定 `superwaking-<版本>.apk` 拼下载地址；发布资产必须保持这个命名。
 - 发现新版本 → 下载到 `cacheDir` → 经自定义 `ContentProvider` 交给系统安装器。系统仍会要求确认安装（Honor 可能多一次安全检测），这是平台边界，不是实现缺陷。
 - 安装器读取 APK 需要「安装未知应用」权限，首次点更新会被引导去开。
 - 签名固定为 `D:\Tools\android\keys\superwaking.jks`（SHA-256 `1D:DE:D5…`）。**该文件丢失后，已安装用户只能卸载重装**；备份在 `D:\Data\backup\superwaking-keys-20261105`，仍需另存一份到云盘或 U 盘。

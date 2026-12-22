@@ -20,40 +20,23 @@ object Updater {
 
     private const val API =
         "https://api.github.com/repos/javaochen/superwaking/releases/latest"
+    private const val REPO_URL = "https://github.com/javaochen/superwaking"
+    private const val UA = "SuperWaking"
+
+    private data class Latest(val version: String, val apkUrl: String)
 
     fun check(activity: Activity, silent: Boolean, onDone: (() -> Unit)? = null) {
         Thread {
             var handled = false
             try {
-                val conn = URL(API).openConnection() as HttpURLConnection
-                conn.connectTimeout = 8000
-                conn.readTimeout = 8000
-                conn.setRequestProperty("Accept", "application/vnd.github+json")
-                conn.setRequestProperty("User-Agent", "SuperWaking")
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-
-                val json = JSONObject(body)
-                val tag = json.getString("tag_name").removePrefix("v").trim()
-                val assets = json.getJSONArray("assets")
-                var url: String? = null
-                for (i in 0 until assets.length()) {
-                    val a = assets.getJSONObject(i)
-                    if (a.getString("name").endsWith(".apk")) {
-                        url = a.getString("browser_download_url")
-                        break
-                    }
-                }
-                if (url == null) {
-                    if (!silent) say(activity, "这个版本没有附带 APK")
-                    return@Thread
-                }
+                val latest = fetchLatest()
+                val tag = latest.version
                 if (!isNewer(tag, BuildConfig.VERSION_NAME)) {
                     if (!silent) say(activity, "已是最新：${BuildConfig.VERSION_NAME}")
                     return@Thread
                 }
                 handled = true
-                val apkUrl = url
+                val apkUrl = latest.apkUrl
                 activity.runOnUiThread {
                     AlertDialog.Builder(activity)
                         .setTitle("发现新版本 $tag")
@@ -68,6 +51,63 @@ object Updater {
                 if (!handled) activity.runOnUiThread { onDone?.invoke() }
             }
         }.start()
+    }
+
+    /**
+     * 先走 API；403（共享出口 IP 的匿名配额耗尽）或失败时退回网页重定向。
+     * 网页通道不吃 API 配额：releases/latest 会 302 到 releases/tag/<tag>，
+     * 资产按发布约定的命名 superwaking-<tag去掉v>.apk 拼接。
+     */
+    private fun fetchLatest(): Latest {
+        val byApi = try {
+            fetchByApi()
+        } catch (_: Exception) {
+            null
+        }
+        return byApi ?: fetchByRedirect()
+    }
+
+    private fun fetchByApi(): Latest? {
+        val conn = URL(API).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            conn.setRequestProperty("Accept", "application/vnd.github+json")
+            conn.setRequestProperty("User-Agent", UA)
+            if (conn.responseCode !in 200..299) return null
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(body)
+            val tag = json.getString("tag_name").removePrefix("v").trim()
+            val assets = json.getJSONArray("assets")
+            for (i in 0 until assets.length()) {
+                val a = assets.getJSONObject(i)
+                if (a.getString("name").endsWith(".apk")) {
+                    return Latest(tag, a.getString("browser_download_url"))
+                }
+            }
+            return null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun fetchByRedirect(): Latest {
+        val conn = URL("$REPO_URL/releases/latest").openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 10000
+            conn.readTimeout = 10000
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", UA)
+            val code = conn.responseCode
+            val location = conn.getHeaderField("Location")
+            val tagUrl = if (code in 300..399 && !location.isNullOrBlank()) location else conn.url.toString()
+            val tag = tagUrl.substringAfter("/releases/tag/", "").substringBefore("?").trim()
+            if (tag.isEmpty()) throw IllegalStateException("no tag in redirect")
+            val version = tag.removePrefix("v")
+            return Latest(version, "$REPO_URL/releases/download/$tag/superwaking-$version.apk")
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private fun download(activity: Activity, url: String) {
