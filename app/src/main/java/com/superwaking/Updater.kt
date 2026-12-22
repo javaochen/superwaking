@@ -92,7 +92,9 @@ object Updater {
     }
 
     private fun fetchByRedirect(): Latest {
-        val conn = URL("$REPO_URL/releases/latest").openConnection() as HttpURLConnection
+        // 带时间戳参数：GitHub 边缘节点会缓存 /releases/latest 的 302，导致发版后仍返回旧 tag
+        val url = URL("$REPO_URL/releases/latest?t=${System.currentTimeMillis()}")
+        val conn = url.openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 10000
             conn.readTimeout = 10000
