@@ -17,6 +17,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Vibrator
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.widget.Button
 import android.widget.CheckBox
@@ -29,7 +30,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private const val TWO_HOURS = 2 * 60 * 60 * 1000L
 private const val TWELVE_HOURS = 12 * 60 * 60 * 1000L
 
 class MainActivity : Activity() {
@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var perms: TextView
     private lateinit var sentence: EditText
+    private lateinit var closeParagraph: EditText
     private lateinit var contractField: EditText
     private lateinit var alarmList: LinearLayout
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -53,10 +54,12 @@ class MainActivity : Activity() {
         status = findViewById(R.id.status)
         perms = findViewById(R.id.perms)
         sentence = findViewById(R.id.sentence)
+        closeParagraph = findViewById(R.id.closeParagraph)
         contractField = findViewById(R.id.contract)
         alarmList = findViewById(R.id.alarmList)
 
         sentence.setText(store.sentence)
+        closeParagraph.setText(store.closeParagraph)
         contractField.setText(store.contract)
 
         findViewById<Button>(R.id.btnAdd).setOnClickListener { addAlarm() }
@@ -204,8 +207,6 @@ class MainActivity : Activity() {
                 text = when {
                     !a.enabled -> "已关闭"
                     a.chainActive -> "正在响铃"
-                    a.pendingDisableAt in 1L..a.nextAt ->
-                        "${fmt.format(Date(a.pendingDisableAt))} 起停止新响铃"
                     else -> "下次 ${fmt.format(Date(a.nextAt))}"
                 }
             })
@@ -220,7 +221,6 @@ class MainActivity : Activity() {
             val btn = Button(this, null, 0, R.style.WakeButton).apply {
                 text = when {
                     !a.enabled -> "重新启用"
-                    a.pendingDisableAt > 0 -> "撤销"
                     else -> "关闭"
                 }
                 setOnClickListener {
@@ -302,7 +302,7 @@ class MainActivity : Activity() {
         val next = AlarmScheduler.nextTrigger(hour, minute, now)
         val pushedLater = alarm.enabled && alarm.nextAt > 0 && next > alarm.nextAt
         if (pushedLater && !verified) {
-            requireSentence("推迟闹钟", "输入当前句子来确认新的起床时间。") {
+            requireParagraph("推迟闹钟", "输入长口令来确认把闹钟往后改。") {
                 applyAlarmTime(id, hour, minute, verified = true)
             }
             return
@@ -332,31 +332,27 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 关闭 = 申请：先输句子，再预约 2 小时生效。
-     * 6:55 想关掉 7:00 的闹钟，来不及。
+     * 关闭闹钟：立即生效，但必须逐字输入一段约 60 字的长口令。
+     * 半睡状态几乎不可能完成，清醒时的紧急情况则能马上关掉。
      */
     private fun requestDisableToggle(id: Int) {
         val alarm = store.findAlarm(id) ?: return
-
-        if (alarm.pendingDisableAt > 0) {
-            alarm.pendingDisableAt = 0
-            store.updateAlarm(alarm)
-            toast("已撤销关闭申请")
-            refresh()
-            return
-        }
         if (!alarm.enabled) {
             toast("这个闹钟已经关闭")
             return
         }
-        requireSentence(
-            "申请关闭 ${"%02d:%02d".format(alarm.hour, alarm.minute)}",
-            "2 小时内照常响。已经开始的响铃要完成句子。"
+        requireParagraph(
+            "关闭 ${"%02d:%02d".format(alarm.hour, alarm.minute)} 的闹钟",
+            "关闭会立即生效。输入下面的长口令来确认："
         ) {
-            val latest = store.findAlarm(id) ?: return@requireSentence
-            latest.pendingDisableAt = System.currentTimeMillis() + TWO_HOURS
+            val latest = store.findAlarm(id) ?: return@requireParagraph
+            latest.enabled = false
+            latest.pendingDisableAt = 0
+            latest.chainActive = false
             store.updateAlarm(latest)
-            toast("已预约。2 小时后停止新的响铃")
+            AlarmScheduler.cancel(this, id)
+            Diagnostics.log(this, "alarm_disabled id=$id")
+            toast("已关闭")
             refresh()
         }
     }
@@ -369,14 +365,19 @@ class MainActivity : Activity() {
             toast("句子太短，至少 4 个字")
             return
         }
-        val changed = text != store.sentence
+        val paragraph = closeParagraph.text.toString().trim()
+        if (paragraph.length < 20) {
+            toast("长口令太短，至少 20 个字")
+            return
+        }
+        val changed = text != store.sentence || paragraph != store.closeParagraph
         if (changed && anyAlarmSoon()) {
-            requireSentence(
+            requireParagraph(
                 "修改承诺",
-                "12 小时内还有闹钟要响。改句子要先输入当前句子。"
-            ) { applySettings(text) }
+                "12 小时内还有闹钟要响。修改句子或长口令，要先输入当前长口令。"
+            ) { applySettings(text, paragraph) }
         } else {
-            applySettings(text)
+            applySettings(text, paragraph)
         }
     }
 
@@ -387,8 +388,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun applySettings(text: String) {
+    private fun applySettings(text: String, paragraph: String) {
         store.sentence = text
+        store.closeParagraph = paragraph
         val contract = contractField.text.toString().trim()
         if (contract != store.contract) {
             store.contract = contract
@@ -402,15 +404,23 @@ class MainActivity : Activity() {
         refresh()
     }
 
-    private fun requireSentence(title: String, message: String, onOk: () -> Unit) {
-        val input = EditText(this).apply { hint = "输入当前句子" }
+    /** 所有“放宽约束”的动作统一走这里：逐字输入当前长口令，立即生效。 */
+    private fun requireParagraph(title: String, message: String, onOk: () -> Unit) {
+        val target = store.closeParagraph
+        val input = EditText(this).apply {
+            hint = "逐字输入上面的长口令"
+            isLongClickable = false
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+            maxLines = 6
+        }
         AlertDialog.Builder(this)
             .setTitle(title)
-            .setMessage(message)
+            .setMessage("$message\n\n$target")
             .setView(input)
             .setPositiveButton("确认") { _, _ ->
-                if (norm(input.text.toString()) == norm(store.sentence)) onOk()
-                else toast("句子不对，未生效")
+                if (norm(input.text.toString()) == norm(target)) onOk()
+                else toast("长口令不对，未生效")
             }
             .setNegativeButton("算了", null)
             .show()

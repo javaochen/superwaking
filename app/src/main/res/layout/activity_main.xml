@@ -92,6 +92,23 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
+                android:labelFor="@id/closeParagraph"
+                android:text="关闭闹钟要输入的长口令（约 60 字，只在清醒时改）" />
+
+            <EditText
+                android:id="@+id/closeParagraph"
+                style="@style/WakeField"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:hint="关闭、推迟、改句子时逐字输入"
+                android:inputType="textCapSentences|textMultiLine"
+                android:maxLines="6" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
                 android:labelFor="@id/contract"
                 android:text="明天起床后第一件事" />
 

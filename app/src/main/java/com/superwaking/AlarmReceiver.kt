@@ -25,15 +25,10 @@ class AlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        // 关闭预约只影响尚未开始的响铃。
-        if (!alarm.chainActive && alarm.pendingDisableAt in 1L..alarm.nextAt) {
-            alarm.enabled = false
+        // 旧版本遗留的预约关闭：到点后直接清掉标记，不再延迟生效。
+        if (alarm.pendingDisableAt > 0) {
             alarm.pendingDisableAt = 0
-            alarm.chainActive = false
             store.updateAlarm(alarm)
-            AlarmScheduler.cancel(context, id)
-            Diagnostics.log(context, "scheduled_disable_applied id=$id")
-            return
         }
 
         if (!alarm.isTest && store.findAlarm(Alarm.TEST_ID) != null) {

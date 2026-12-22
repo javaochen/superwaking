@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SuperWaking</string>
+    <string name="default_close_paragraph">我现在是清醒的，我确认要关闭这个闹钟。明天几点起床由我自己负责，迟到和后果也由我自己承担，不怪任何人，也不怪这个应用。</string>
     <string name="default_sentence">我起来了，今天的事我自己负责</string>
 
     <!-- Each entry contains a situation, an immediate action, and the longer prompt. -->

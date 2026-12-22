@@ -1,15 +1,19 @@
 package com.superwaking
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
@@ -23,6 +27,7 @@ import kotlin.random.Random
 
 private const val QUIET_MS = 30_000L
 private const val PROMPT_ROTATION_MS = 18_000L
+private const val REQ_QR_PERMISSION = 77
 
 /**
  * 响铃界面：覆盖锁屏、常亮、吞掉返回键。
@@ -33,6 +38,7 @@ class AlarmActivity : Activity() {
     private var done = false
 
     private var quietActive = false
+    private var pendingQr: String? = null
     private lateinit var store: Store
     private lateinit var input: EditText
     private lateinit var error: TextView
@@ -235,14 +241,23 @@ class AlarmActivity : Activity() {
             },
             onUnavailable = {
                 if (!isFinishing && alarm.sameRing(store.activeAlarm())) {
-                    activeDialog = AlertDialog.Builder(this)
-                        .setTitle("相机暂时不可用")
-                        .setMessage("$action\n\n句子已经验证，可以仅本次用句子完成。")
-                        .setPositiveButton("仅本次用句子完成") { _, _ ->
-                            if (alarm.sameRing(store.activeAlarm())) completeAlarm()
-                        }
-                        .setNegativeButton("返回", null)
-                        .show()
+                    if (checkSelfPermission(Manifest.permission.CAMERA) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        // 权限被收回不是“相机坏了”：不能降级成只用句子，否则二维码形同虚设
+                        showCameraPermissionDialog(action, expectedQr)
+                    } else {
+                        // 权限在、相机确实打不开，才给一次性的句子退路
+                        Diagnostics.log(this, "qr_fallback_sentence id=${alarm.id}")
+                        activeDialog = AlertDialog.Builder(this)
+                            .setTitle("相机暂时不可用")
+                            .setMessage("$action\n\n句子已经验证，可以仅本次用句子完成。")
+                            .setPositiveButton("仅本次用句子完成") { _, _ ->
+                                if (alarm.sameRing(store.activeAlarm())) completeAlarm()
+                            }
+                            .setNegativeButton("返回", null)
+                            .show()
+                    }
                 }
             },
             message = "$action\n\n振动暂缓 30 秒，请对准绑定的二维码。",
@@ -257,6 +272,53 @@ class AlarmActivity : Activity() {
         if (quietActive) {
             quietActive = false
             tellService(AlarmService.ACTION_LOUD, 0L)
+        }
+    }
+
+    /** 扫码启用但相机权限缺失：先请求授权，拒绝则引导去系统设置，不提供句子降级 */
+    private fun showCameraPermissionDialog(action: String, expectedQr: String) {
+        activeDialog = AlertDialog.Builder(this)
+            .setTitle("需要相机权限")
+            .setMessage("扫码起床已启用，今天必须授予相机权限并扫码才能完成。\n\n$action")
+            .setPositiveButton("授权") { _, _ ->
+                pendingQr = expectedQr
+                requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_QR_PERMISSION)
+            }
+            .setNegativeButton("返回", null)
+            .show()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_QR_PERMISSION) return
+        val qr = pendingQr ?: return
+        pendingQr = null
+        val alarm = store.activeAlarm()
+        if (alarm == null || displayedAlarm?.sameRing(alarm) != true) return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            scanToComplete(qr)
+        } else {
+            Diagnostics.log(this, "qr_permission_denied")
+            activeDialog = AlertDialog.Builder(this)
+                .setTitle("没有相机权限")
+                .setMessage("扫码起床已启用，需要相机权限才能完成今天这次。\n\n请到系统设置里允许本应用使用相机，回来后点「验证句子并扫码」。")
+                .setPositiveButton("去设置") { _, _ ->
+                    try {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    } catch (_: Exception) {
+                    }
+                }
+                .setNegativeButton("返回", null)
+                .show()
         }
     }
 
@@ -373,12 +435,8 @@ class AlarmActivity : Activity() {
             alarm.ringCount = 0
             alarm.ringStartedAt = 0L
             val now = System.currentTimeMillis()
-            if (alarm.pendingDisableAt in 1L..now) {
-                alarm.enabled = false
-                alarm.pendingDisableAt = 0
-            } else {
-                alarm.nextAt = AlarmScheduler.nextTrigger(alarm.hour, alarm.minute, now)
-            }
+            alarm.pendingDisableAt = 0
+            alarm.nextAt = AlarmScheduler.nextTrigger(alarm.hour, alarm.minute, now)
             store.updateAlarm(alarm)
             if (alarm.enabled) AlarmScheduler.schedule(this, alarm)
         }

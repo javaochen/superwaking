@@ -17,6 +17,12 @@ class Store(context: Context) {
             ?.takeIf { it.isNotBlank() } ?: appContext.getString(R.string.default_sentence)
         set(v) = sp.edit().putString("sentence", v).apply()
 
+    /** 关闭/推迟等“放宽约束”动作要求逐字输入的长口令。 */
+    var closeParagraph: String
+        get() = sp.getString("closeParagraph", null)
+            ?.takeIf { it.isNotBlank() } ?: appContext.getString(R.string.default_close_paragraph)
+        set(v) = sp.edit().putString("closeParagraph", v).apply()
+
     /** 睡前写的“明天起床后第一件事” */
     var contract: String
         get() = sp.getString("contract", "") ?: ""
