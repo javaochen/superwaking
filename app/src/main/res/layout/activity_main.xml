@@ -157,6 +157,38 @@
 
             </LinearLayout>
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="触发后先静默 " />
+
+                <EditText
+                    android:id="@+id/graceSeconds"
+                    style="@style/WakeField"
+                    android:layout_width="62dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:inputType="number"
+                    android:maxLength="3" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:labelFor="@id/graceSeconds"
+                    android:text="秒：只亮屏、不振动、不能输入（0 = 关闭）"
+                    android:textColor="@color/wake_muted" />
+
+            </LinearLayout>
+
             <Button
                 android:id="@+id/btnSave"
                 style="@style/WakeButton"

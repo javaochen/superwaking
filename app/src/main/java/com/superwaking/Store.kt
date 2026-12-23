@@ -51,6 +51,11 @@ class Store(context: Context) {
         get() = sp.getBoolean("contractReminder", true)
         set(v) = sp.edit().putBoolean("contractReminder", v).apply()
 
+    /** 闹钟刚触发时的静默窗口（秒）：只亮屏、不振动、不能输入，鼓励先起身走出去。0 = 关闭 */
+    var graceSeconds: Int
+        get() = sp.getInt("graceSeconds", 45)
+        set(v) = sp.edit().putInt("graceSeconds", v.coerceIn(0, 120)).apply()
+
     /** 是否允许“响太久就出声”升级 */
     var soundEnabled: Boolean
         get() = sp.getBoolean("soundEnabled", true)
@@ -86,6 +91,7 @@ class Store(context: Context) {
                         chainActive = o.optBoolean("chain", false),
                         nextAt = o.optLong("next", 0L),
                         ringStartedAt = o.optLong("ringStartedAt", 0L),
+                    graceUntilAt = o.optLong("graceUntil", 0L),
                         ringCount = o.optInt("ringCount", 0)
                     ).apply { restoreLegacyRing() }
                 )
@@ -110,6 +116,7 @@ class Store(context: Context) {
                     .put("chain", a.chainActive)
                     .put("next", a.nextAt)
                     .put("ringStartedAt", a.ringStartedAt)
+                    .put("graceUntil", a.graceUntilAt)
                     .put("ringCount", a.ringCount)
             )
         }

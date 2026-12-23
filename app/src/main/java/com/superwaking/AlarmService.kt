@@ -38,14 +38,18 @@ class AlarmService : Service() {
 
     /** 静音截止时间以开机后的单调时钟计算，避免系统时间调整影响倒计时。 */
     private var quietUntil = 0L
+
+    /** 响铃刚开始的“静默窗口”截止时间（单调时钟）：期内只亮屏、不振动、不能输入 */
+    private var graceUntilElapsed = 0L
     private var soundScheduled = false
     private var notificationAlarmId: Int? = null
 
     private val burst = object : Runnable {
         override fun run() {
             val now = SystemClock.elapsedRealtime()
-            if (now < quietUntil) {
-                handler.postDelayed(this, (quietUntil - now).coerceAtMost(5_000L))
+            val blockedUntil = maxOf(quietUntil, graceUntilElapsed)
+            if (now < blockedUntil) {
+                handler.postDelayed(this, (blockedUntil - now).coerceAtMost(5_000L))
                 return
             }
             val v = vibrator ?: return
@@ -63,8 +67,16 @@ class AlarmService : Service() {
         override fun onReceive(c: Context, intent: Intent) {
             if (intent.action != Intent.ACTION_SCREEN_OFF) return
             Diagnostics.log(this@AlarmService, "screen_off -> re-vibrate")
-            // 熄屏说明人已经离开输入界面，静音一律作废
+            // 熄屏说明人已经离开输入界面，静音一律作废；静默窗口也视为“又躺下了”，立即结束
             quietUntil = 0L
+            graceUntilElapsed = 0L
+            val store = Store(this@AlarmService)
+            store.activeAlarm()?.let { a ->
+                if (a.graceUntilAt > 0L) {
+                    a.graceUntilAt = 0L
+                    store.updateAlarm(a)
+                }
+            }
             handler.removeCallbacks(burst)
             burst.run()
             repostNotification()
@@ -76,10 +88,12 @@ class AlarmService : Service() {
         super.onCreate()
         Diagnostics.log(this, "service_create pid=${android.os.Process.myPid()}")
         createChannel()
-        notificationAlarmId = Store(this).activeAlarm()?.id
+        val active = Store(this).activeAlarm()
+        notificationAlarmId = active?.id
         startForeground(NOTIF_ID, buildNotification())
         if (notificationAlarmId == null) return
         prepareVibration()
+        graceUntilElapsed = graceDeadlineElapsed(active)
         burst.run()
 
         wake = getSystemService(PowerManager::class.java)
@@ -104,6 +118,9 @@ class AlarmService : Service() {
         if (alarm == null) {
             stopSelf()
             return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_RING || intent?.action == ACTION_RING_CHANGED) {
+            graceUntilElapsed = graceDeadlineElapsed(alarm)
         }
         if (!alarm.isTest && store.soundEnabled && !soundScheduled) {
             soundScheduled = true
@@ -167,6 +184,14 @@ class AlarmService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /** 把墙钟的静默截止时间换算成单调时钟；没有窗口或已过期返回 0 */
+    private fun graceDeadlineElapsed(alarm: Alarm?): Long {
+        val until = alarm?.graceUntilAt ?: 0L
+        if (until <= 0L) return 0L
+        val remain = until - System.currentTimeMillis()
+        return if (remain > 0) SystemClock.elapsedRealtime() + remain else 0L
+    }
 
     private fun alarmAttrs() = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ALARM)

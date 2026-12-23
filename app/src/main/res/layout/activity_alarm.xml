@@ -49,6 +49,15 @@
                 android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/graceHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:textColor="@color/wake_accent"
+                android:textSize="16sp"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/promptLead"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

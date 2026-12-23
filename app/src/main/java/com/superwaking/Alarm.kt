@@ -10,6 +10,8 @@ data class Alarm(
     var chainActive: Boolean = false,
     var nextAt: Long = 0L,
     var ringStartedAt: Long = 0L,
+    /** 本轮响铃开始后，到这个时刻之前只亮屏不振动。0 = 无静默窗口 */
+    var graceUntilAt: Long = 0L,
     var ringCount: Int = 0
 ) {
     val isTest: Boolean get() = id == TEST_ID

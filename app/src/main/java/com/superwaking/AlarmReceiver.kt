@@ -35,7 +35,11 @@ class AlarmReceiver : BroadcastReceiver() {
             AlarmScheduler.cancel(context, Alarm.TEST_ID)
             store.removeTestAlarm()
         }
-        if (!alarm.chainActive) alarm.ringStartedAt = now
+        if (!alarm.chainActive) {
+            alarm.ringStartedAt = now
+            val grace = store.graceSeconds.coerceIn(0, 120)
+            alarm.graceUntilAt = if (grace > 0) now + grace * 1000L else 0L
+        }
         alarm.ringCount += 1
         alarm.chainActive = true
         alarm.nextAt = now + AlarmScheduler.CHAIN_GAP_MS

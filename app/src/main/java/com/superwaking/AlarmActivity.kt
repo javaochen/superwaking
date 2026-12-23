@@ -53,6 +53,16 @@ class AlarmActivity : Activity() {
     private val promptHandler = Handler(Looper.getMainLooper())
     private val rotatePrompt = Runnable { advancePrompt() }
 
+    /** 响铃最初的静默窗口倒计时 */
+    private val graceHandler = Handler(Looper.getMainLooper())
+    private val graceTick = object : Runnable {
+        override fun run() {
+            val alarm = store.activeAlarm() ?: return
+            if (displayedAlarm?.sameRing(alarm) != true) return
+            if (updateGraceUi(alarm)) graceHandler.postDelayed(this, 500L)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -381,13 +391,41 @@ class AlarmActivity : Activity() {
         }
         findViewById<Button>(R.id.btnExitTest).visibility =
             if (alarm.isTest) View.VISIBLE else View.GONE
+        graceHandler.removeCallbacks(graceTick)
+        if (updateGraceUi(alarm)) graceHandler.postDelayed(graceTick, 500L)
         return true
+    }
+
+    /**
+     * 静默窗口：只亮屏显示提示，禁输入、禁完成，等用户先起身走出去。
+     * 返回是否仍在窗口内。
+     */
+    private fun updateGraceUi(alarm: Alarm): Boolean {
+        val left = alarm.graceUntilAt - System.currentTimeMillis()
+        val hint = findViewById<TextView>(R.id.graceHint)
+        val doneBtn = findViewById<Button>(R.id.btnDone)
+        if (left > 0) {
+            val sec = ((left + 999) / 1000).toInt()
+            hint.visibility = View.VISIBLE
+            hint.text = "先起身走出去，${sec} 秒后才开始振动。\n现在不能输入。"
+            input.isEnabled = false
+            doneBtn.isEnabled = false
+            return true
+        }
+        if (hint.visibility == View.VISIBLE) {
+            hint.visibility = View.GONE
+            Diagnostics.log(this, "grace_end")
+        }
+        input.isEnabled = true
+        doneBtn.isEnabled = true
+        return false
     }
 
     override fun onStop() {
         alarmObserver?.let { store.stopObservingAlarms(it) }
         alarmObserver = null
         promptHandler.removeCallbacks(rotatePrompt)
+        graceHandler.removeCallbacks(graceTick)
         activeDialog?.dismiss()
         activeDialog = null
         super.onStop()
@@ -434,6 +472,7 @@ class AlarmActivity : Activity() {
             alarm.chainActive = false
             alarm.ringCount = 0
             alarm.ringStartedAt = 0L
+            alarm.graceUntilAt = 0L
             val now = System.currentTimeMillis()
             alarm.pendingDisableAt = 0
             alarm.nextAt = AlarmScheduler.nextTrigger(alarm.hour, alarm.minute, now)
