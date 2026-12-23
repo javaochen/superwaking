@@ -70,6 +70,7 @@ class AlarmService : Service() {
             // 熄屏说明人已经离开输入界面，静音一律作废；静默窗口也视为“又躺下了”，立即结束
             quietUntil = 0L
             graceUntilElapsed = 0L
+            SoundAlert.unduck()
             val store = Store(this@AlarmService)
             store.activeAlarm()?.let { a ->
                 if (a.graceUntilAt > 0L) {
@@ -141,12 +142,14 @@ class AlarmService : Service() {
                 vibrator?.cancel()
                 handler.removeCallbacks(burst)
                 burst.run()
+                SoundAlert.duck()
                 return START_STICKY
             }
             ACTION_LOUD -> {
                 quietUntil = 0L
                 handler.removeCallbacks(burst)
                 burst.run()
+                SoundAlert.unduck()
                 return START_STICKY
             }
             ACTION_RING -> {
@@ -165,8 +168,8 @@ class AlarmService : Service() {
     private fun escalateToSound() {
         val store = Store(this)
         if (!store.soundEnabled || store.activeAlarm()?.isTest != false) return
-        Diagnostics.log(this, "escalate_sound")
-        SoundAlert.play(this)
+        Diagnostics.log(this, "escalate_sound ramp=${store.soundRampMin}min")
+        SoundAlert.play(this, store.soundRampMin * 60)
     }
 
     override fun onDestroy() {

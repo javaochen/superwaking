@@ -86,6 +86,7 @@ class MainActivity : Activity() {
         findViewById<CheckBox>(R.id.soundEnabled).isChecked = store.soundEnabled
         findViewById<EditText>(R.id.soundMinutes).setText(store.soundAfterMin.toString())
         findViewById<EditText>(R.id.graceSeconds).setText(store.graceSeconds.toString())
+        findViewById<EditText>(R.id.soundRampMin).setText(store.soundRampMin.toString())
 
         findViewById<Button>(R.id.btnUpdate).apply {
             text = "检查更新（当前 ${BuildConfig.VERSION_NAME}）"
@@ -402,6 +403,8 @@ class MainActivity : Activity() {
             .text.toString().toIntOrNull()?.coerceIn(1, 60) ?: 5
         store.graceSeconds = findViewById<EditText>(R.id.graceSeconds)
             .text.toString().toIntOrNull()?.coerceIn(0, 120) ?: 45
+        store.soundRampMin = findViewById<EditText>(R.id.soundRampMin)
+            .text.toString().toIntOrNull()?.coerceIn(0, 15) ?: 3
         if (store.contractReminder) AlarmScheduler.scheduleContract(this)
         toast("已保存")
         refresh()

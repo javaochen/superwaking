@@ -66,6 +66,11 @@ class Store(context: Context) {
         get() = sp.getInt("soundAfterMin", 5)
         set(v) = sp.edit().putInt("soundAfterMin", v).apply()
 
+    /** 出声后音量从 0 爬到满响所需分钟数；0 = 不爬升，直接满响 */
+    var soundRampMin: Int
+        get() = sp.getInt("soundRampMin", 3)
+        set(v) = sp.edit().putInt("soundRampMin", v.coerceIn(0, 15)).apply()
+
     /** 上次检查更新的时间戳，用于 24 小时节流 */
     var lastCheck: Long
         get() = sp.getLong("lastCheck", 0L)
