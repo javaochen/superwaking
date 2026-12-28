@@ -137,8 +137,22 @@ class AlarmActivity : Activity() {
                 val expectedQr = store.wakeQrDigest.takeIf { store.wakeQrEnabled }
                 if (expectedQr == null) completeAlarm() else scanToComplete(expectedQr)
             } else {
-                input.setText("")
-                error.text = "句子还不一致，请按上面的内容重输。"
+                // 不清空已输入内容：保留文字、把光标放到不一致处，让用户改而不是重打
+                val typed = normalize(input.text.toString())
+                val wanted = normalize(store.sentence)
+                if (typed.isEmpty()) {
+                    error.text = "请按上面的内容输入句子。"
+                } else {
+                    val n = minOf(typed.length, wanted.length)
+                    var i = 0
+                    while (i < n && typed[i] == wanted[i]) i++
+                    input.setSelection(i.coerceIn(0, input.length()))
+                    error.text = if (i == typed.length && typed.length < wanted.length) {
+                        "已输入 ${typed.length}/${wanted.length} 字，继续"
+                    } else {
+                        "从第 ${i + 1} 个字开始不一致，改一下再试。"
+                    }
+                }
             }
         }
         findViewById<Button>(R.id.btnExitTest).setOnClickListener {
