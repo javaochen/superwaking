@@ -81,11 +81,27 @@ class Store(context: Context) {
     fun alarms(): MutableList<Alarm> {
         val raw = sp.getString("alarms", null)
         if (raw.isNullOrBlank()) return migrateLegacy()
+
+        // 旧记录没有每闹钟配置时继承当前全局值，保证升级不改变行为
+        val defSentence = sentence
+        val defGrace = graceSeconds
+        val defSound = soundEnabled
+        val defAfter = soundAfterMin
+        val defRamp = soundRampMin
+        val legacyQr = wakeQrDigest
+        val legacyQrOn = wakeQrEnabled
+
         return try {
             val arr = JSONArray(raw)
             val list = mutableListOf<Alarm>()
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
+                val perAlarm = o.has("sentence")
+                val qr: String? = if (perAlarm) {
+                    if (o.isNull("qr")) null else o.optString("qr", "").takeIf { it.isNotBlank() }
+                } else {
+                    legacyQr
+                }
                 list.add(
                     Alarm(
                         id = o.getInt("id"),
@@ -96,8 +112,20 @@ class Store(context: Context) {
                         chainActive = o.optBoolean("chain", false),
                         nextAt = o.optLong("next", 0L),
                         ringStartedAt = o.optLong("ringStartedAt", 0L),
-                    graceUntilAt = o.optLong("graceUntil", 0L),
-                        ringCount = o.optInt("ringCount", 0)
+                        graceUntilAt = o.optLong("graceUntil", 0L),
+                        ringCount = o.optInt("ringCount", 0),
+                        sentence = (if (perAlarm) o.optString("sentence", "") else defSentence)
+                            .ifBlank { defSentence },
+                        qrDigest = qr,
+                        qrEnabled = if (perAlarm) o.optBoolean("qrOn", false) && qr != null
+                        else legacyQrOn && qr != null,
+                        graceSeconds = (if (perAlarm) o.optInt("grace", defGrace) else defGrace)
+                            .coerceIn(0, 120),
+                        soundEnabled = if (perAlarm) o.optBoolean("snd", defSound) else defSound,
+                        soundAfterMin = (if (perAlarm) o.optInt("sndAfter", defAfter) else defAfter)
+                            .coerceIn(1, 60),
+                        soundRampMin = (if (perAlarm) o.optInt("sndRamp", defRamp) else defRamp)
+                            .coerceIn(0, 15)
                     ).apply { restoreLegacyRing() }
                 )
             }
@@ -123,10 +151,32 @@ class Store(context: Context) {
                     .put("ringStartedAt", a.ringStartedAt)
                     .put("graceUntil", a.graceUntilAt)
                     .put("ringCount", a.ringCount)
+                    .put("sentence", a.sentence)
+                    .put("qr", a.qrDigest ?: JSONObject.NULL)
+                    .put("qrOn", a.qrEnabled)
+                    .put("grace", a.graceSeconds)
+                    .put("snd", a.soundEnabled)
+                    .put("sndAfter", a.soundAfterMin)
+                    .put("sndRamp", a.soundRampMin)
             )
         }
         sp.edit().putString("alarms", arr.toString()).apply()
     }
+
+    /** 以当前全局设置为模板，创建新闹钟（或测试闹钟）的默认配置 */
+    fun newAlarm(id: Int, hour: Int, minute: Int): Alarm = Alarm(
+        id = id,
+        hour = hour,
+        minute = minute,
+        enabled = true,
+        sentence = sentence,
+        qrDigest = null,
+        qrEnabled = false,
+        graceSeconds = graceSeconds,
+        soundEnabled = soundEnabled,
+        soundAfterMin = soundAfterMin,
+        soundRampMin = soundRampMin
+    )
 
     fun findAlarm(id: Int): Alarm? = alarms().firstOrNull { it.id == id }
 

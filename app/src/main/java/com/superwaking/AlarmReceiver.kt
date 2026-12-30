@@ -37,7 +37,7 @@ class AlarmReceiver : BroadcastReceiver() {
         }
         if (!alarm.chainActive) {
             alarm.ringStartedAt = now
-            val grace = store.graceSeconds.coerceIn(0, 120)
+            val grace = alarm.graceSeconds.coerceIn(0, 120)
             alarm.graceUntilAt = if (grace > 0) now + grace * 1000L else 0L
         }
         alarm.ringCount += 1

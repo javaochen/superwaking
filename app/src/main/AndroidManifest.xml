@@ -35,6 +35,12 @@
             </intent-filter>
         </activity>
 
+        <!-- 单个闹钟的独立配置页 -->
+        <activity
+            android:name=".AlarmConfigActivity"
+            android:exported="false"
+            android:label="闹钟配置" />
+
         <!-- 响铃界面：必须能被全屏 Intent 拉起，且覆盖锁屏 -->
         <activity
             android:name=".AlarmActivity"

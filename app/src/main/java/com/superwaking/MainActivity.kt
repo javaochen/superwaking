@@ -42,7 +42,6 @@ class MainActivity : Activity() {
     private lateinit var contractField: EditText
     private lateinit var alarmList: LinearLayout
     private val uiHandler = Handler(Looper.getMainLooper())
-    private var qrDialog: AlertDialog? = null
     private var promptReader: WakePromptReader? = null
     private var alarmObserver: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
@@ -71,17 +70,6 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btnBrowsePrompts).setOnClickListener {
             promptReader?.close()
             promptReader = WakePromptReader(this).also { it.open() }
-        }
-        findViewById<Button>(R.id.btnBindQr).setOnClickListener {
-            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                bindWakeQr()
-            } else {
-                requestPermissions(arrayOf(Manifest.permission.CAMERA), WakeQr.CAMERA_REQUEST)
-            }
-        }
-        findViewById<CheckBox>(R.id.qrEnabled).setOnClickListener { view ->
-            store.wakeQrEnabled = (view as CheckBox).isChecked
-            refreshQrSettings()
         }
         findViewById<CheckBox>(R.id.soundEnabled).isChecked = store.soundEnabled
         findViewById<EditText>(R.id.soundMinutes).setText(store.soundAfterMin.toString())
@@ -125,8 +113,6 @@ class MainActivity : Activity() {
     override fun onStop() {
         promptReader?.close()
         promptReader = null
-        qrDialog?.dismiss()
-        qrDialog = null
         super.onStop()
     }
 
@@ -150,12 +136,7 @@ class MainActivity : Activity() {
         TimePickerDialog(
             this,
             { _, h, m ->
-                val alarm = Alarm(
-                    id = store.newAlarmId(),
-                    hour = h,
-                    minute = m,
-                    enabled = true
-                )
+                val alarm = store.newAlarm(store.newAlarmId(), h, m)
                 alarm.nextAt = AlarmScheduler.nextTrigger(h, m)
                 AlarmScheduler.schedule(this, alarm)
                 store.updateAlarm(alarm)
@@ -212,13 +193,31 @@ class MainActivity : Activity() {
                     else -> "下次 ${fmt.format(Date(a.nextAt))}"
                 }
             })
+            label.addView(TextView(this).apply {
+                textSize = 11f
+                setTextColor(getColor(R.color.wake_muted))
+                text = buildString {
+                    append("口令：").append(a.sentence.take(8))
+                    if (a.sentence.length > 8) append("…")
+                    if (a.qrEnabled && a.qrDigest != null) append(" · 扫码")
+                    append(" · 静默").append(a.graceSeconds).append("s")
+                    append(" · ")
+                    if (a.soundEnabled) append("声音").append(a.soundAfterMin).append("+").append(a.soundRampMin).append("min")
+                    else append("无声")
+                }
+            })
             val edit = Button(this, null, 0, R.style.WakeButton).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = dp(6) }
-                text = "改时"
+                text = "配置"
                 isEnabled = !a.chainActive
-                setOnClickListener { editAlarm(a.id) }
+                setOnClickListener {
+                    startActivity(
+                        Intent(this@MainActivity, AlarmConfigActivity::class.java)
+                            .putExtra(AlarmConfigActivity.EXTRA_ID, a.id)
+                    )
+                }
             }
             val btn = Button(this, null, 0, R.style.WakeButton).apply {
                 text = when {
@@ -236,88 +235,11 @@ class MainActivity : Activity() {
         }
 
         findViewById<Button>(R.id.btnNow).isEnabled = store.findAlarm(Alarm.TEST_ID) == null
-        refreshQrSettings()
         refreshPermissions()
         findViewById<TextView>(R.id.diag).text = Diagnostics.tail(this, 12)
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    private fun refreshQrSettings() {
-        val bound = store.wakeQrDigest != null
-        findViewById<CheckBox>(R.id.qrEnabled).apply {
-            isEnabled = bound
-            isChecked = store.wakeQrEnabled
-        }
-        findViewById<TextView>(R.id.qrStatus).text = if (bound) {
-            if (store.wakeQrEnabled) "已启用。响铃时需扫描已绑定的二维码。" else "已绑定，扫码未启用。"
-        } else {
-            "可选。先选一张放在床边够不着的位置，再用相机绑定。"
-        }
-        findViewById<Button>(R.id.btnBindQr).text = if (bound) "更换二维码" else "绑定二维码"
-    }
-
-    private fun bindWakeQr() {
-        if (openActiveAlarm()) return
-        qrDialog?.dismiss()
-        qrDialog = QrScanner(
-            this,
-            "绑定起床二维码",
-            accept = { text ->
-                store.wakeQrDigest = WakeQr.digest(text)
-                refreshQrSettings()
-                toast("二维码已绑定")
-                true
-            },
-            onUnavailable = { toast("相机暂时不可用，请稍后重试") }
-        ).show()
-    }
-
-    /**
-     * 改时间：提前 = 加强，直接生效；推后 = 放宽，需要口令。
-     * 响铃进行中禁止修改，否则等于不用输句子就掐断链条。
-     */
-    private fun editAlarm(id: Int) {
-        val alarm = store.findAlarm(id) ?: return
-        if (alarm.chainActive) {
-            toast("先完成这次响铃，再改时间")
-            return
-        }
-        TimePickerDialog(
-            this,
-            { _, h, m ->
-                applyAlarmTime(id, h, m)
-            },
-            alarm.hour,
-            alarm.minute,
-            true
-        ).show()
-    }
-
-    private fun applyAlarmTime(id: Int, hour: Int, minute: Int, verified: Boolean = false) {
-        val alarm = store.findAlarm(id) ?: return
-        val now = System.currentTimeMillis()
-        if (alarm.chainActive || alarm.enabled && alarm.nextAt in 1L..now) {
-            toast("先完成这次响铃，再改时间")
-            return
-        }
-        val next = AlarmScheduler.nextTrigger(hour, minute, now)
-        val pushedLater = alarm.enabled && alarm.nextAt > 0 && next > alarm.nextAt
-        if (pushedLater && !verified) {
-            requireParagraph("推迟闹钟", "输入长口令来确认把闹钟往后改。") {
-                applyAlarmTime(id, hour, minute, verified = true)
-            }
-            return
-        }
-        alarm.hour = hour
-        alarm.minute = minute
-        alarm.nextAt = next
-        store.updateAlarm(alarm)
-        if (alarm.enabled) AlarmScheduler.schedule(this, alarm)
-        Diagnostics.log(this, "alarm_edit id=$id $hour:$minute later=$pushedLater")
-        toast("已改为 ${"%02d:%02d".format(hour, minute)}")
-        refresh()
-    }
 
     /** 重新启用是加强约束，不需要口令。 */
     private fun enableAlarm(id: Int) {
@@ -372,11 +294,12 @@ class MainActivity : Activity() {
             toast("长口令太短，至少 20 个字")
             return
         }
-        val changed = text != store.sentence || paragraph != store.closeParagraph
-        if (changed && anyAlarmSoon()) {
+        // 这里的句子/静默/声音只是“新闹钟的默认值”，不改变已存在的闹钟；
+        // 只有改全局长口令才算放宽约束，临近响铃时需要先输入旧长口令。
+        if (paragraph != store.closeParagraph && anyAlarmSoon()) {
             requireParagraph(
-                "修改承诺",
-                "12 小时内还有闹钟要响。修改句子或长口令，要先输入当前长口令。"
+                "修改长口令",
+                "12 小时内还有闹钟要响。修改长口令要先输入当前长口令。"
             ) { applySettings(text, paragraph) }
         } else {
             applySettings(text, paragraph)
@@ -410,69 +333,10 @@ class MainActivity : Activity() {
         refresh()
     }
 
-    /** 所有“放宽约束”的动作统一走这里：逐字输入当前长口令，立即生效。 */
+    /** 所有“放宽约束”的动作统一走 Passphrase：逐字输入当前长口令，立即生效。 */
     private fun requireParagraph(title: String, message: String, onOk: () -> Unit) {
-        val target = store.closeParagraph
-        val input = EditText(this).apply {
-            hint = "逐字输入上面的长口令"
-            isLongClickable = false
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            minLines = 3
-            maxLines = 6
-        }
-        val err = TextView(this).apply {
-            setTextColor(0xFFD32F2F.toInt())
-            textSize = 13f
-            setPadding(dp(4), dp(6), dp(4), 0)
-        }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
-            addView(input)
-            addView(err)
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage("$message\n\n$target")
-            .setView(box)
-            .setPositiveButton("确认", null)
-            .setNegativeButton("算了", null)
-            .create()
-        dialog.setOnShowListener {
-            // 输错不关窗、不清空，保留已输入内容并指出第一个不一致的位置
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val typed = norm(input.text.toString())
-                val wanted = norm(target)
-                if (typed == wanted) {
-                    dialog.dismiss()
-                    onOk()
-                } else {
-                    val at = firstDiff(typed, wanted)
-                    if (typed.isNotEmpty()) input.setSelection(at.coerceIn(0, input.length()))
-                    err.text = mismatchHint(typed, wanted, at)
-                }
-            }
-        }
-        dialog.show()
+        Passphrase.require(this, title, message, onOk)
     }
-
-    private fun firstDiff(a: String, b: String): Int {
-        val n = minOf(a.length, b.length)
-        var i = 0
-        while (i < n && a[i] == b[i]) i++
-        return i
-    }
-
-    private fun mismatchHint(typed: String, target: String, at: Int): String = when {
-        typed.isEmpty() -> "还没有输入"
-        at == typed.length && typed.length < target.length ->
-            "已输入 ${typed.length}/${target.length} 字，继续"
-        at == target.length && typed.length > target.length ->
-            "已输入 ${typed.length} 字，比口令多 ${typed.length - target.length} 字"
-        else -> "从第 ${at + 1} 个字开始不一致（已输入 ${typed.length}/${target.length} 字）"
-    }
-
-    private fun norm(s: String) = s.replace(Regex("\\s+"), "").trim()
 
     // ---------------- 测试 ----------------
 
@@ -496,12 +360,9 @@ class MainActivity : Activity() {
     /** 通过系统排程测试锁屏响铃。 */
     private fun testRing() {
         if (store.findAlarm(Alarm.TEST_ID) != null) return
-        val alarm = Alarm(
-            Alarm.TEST_ID,
-            hour = 0,
-            minute = 0,
+        val alarm = store.newAlarm(Alarm.TEST_ID, 0, 0).apply {
             nextAt = System.currentTimeMillis() + 5_000L
-        )
+        }
         store.updateAlarm(alarm)
         AlarmScheduler.schedule(this, alarm)
         toast("约 5 秒后测试响铃，现在可以锁屏")
@@ -560,11 +421,6 @@ class MainActivity : Activity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == WakeQr.CAMERA_REQUEST) {
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) bindWakeQr()
-            else toast("允许使用相机后才能绑定二维码")
-            return
-        }
         refresh()
     }
 

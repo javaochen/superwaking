@@ -123,9 +123,9 @@ class AlarmService : Service() {
         if (intent?.action == ACTION_RING || intent?.action == ACTION_RING_CHANGED) {
             graceUntilElapsed = graceDeadlineElapsed(alarm)
         }
-        if (!alarm.isTest && store.soundEnabled && !soundScheduled) {
+        if (!alarm.isTest && alarm.soundEnabled && !soundScheduled) {
             soundScheduled = true
-            val minutes = store.soundAfterMin.coerceIn(1, 60)
+            val minutes = alarm.soundAfterMin.coerceIn(1, 60)
             val deadline = alarm.ringStartedAt + minutes * 60_000L
             escHandler.postDelayed({ escalateToSound() },
                 (deadline - System.currentTimeMillis()).coerceAtLeast(0L))
@@ -166,10 +166,10 @@ class AlarmService : Service() {
     }
 
     private fun escalateToSound() {
-        val store = Store(this)
-        if (!store.soundEnabled || store.activeAlarm()?.isTest != false) return
-        Diagnostics.log(this, "escalate_sound ramp=${store.soundRampMin}min")
-        SoundAlert.play(this, store.soundRampMin * 60)
+        val alarm = Store(this).activeAlarm() ?: return
+        if (alarm.isTest || !alarm.soundEnabled) return
+        Diagnostics.log(this, "escalate_sound ramp=${alarm.soundRampMin}min")
+        SoundAlert.play(this, alarm.soundRampMin * 60)
     }
 
     override fun onDestroy() {

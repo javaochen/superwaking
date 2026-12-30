@@ -125,7 +125,7 @@ class AlarmActivity : Activity() {
         })
 
         findViewById<Button>(R.id.btnDone).setOnClickListener {
-            if (normalize(input.text.toString()) == normalize(store.sentence)) {
+            if (normalize(input.text.toString()) == normalize(currentSentence())) {
                 val next = store.activeAlarm()
                 if (displayedAlarm?.sameRing(next) != true) {
                     showActiveAlarm()
@@ -134,12 +134,12 @@ class AlarmActivity : Activity() {
                 promptFrozen = true
                 showPrompt()
                 schedulePromptRotation()
-                val expectedQr = store.wakeQrDigest.takeIf { store.wakeQrEnabled }
+                val expectedQr = qrActive()
                 if (expectedQr == null) completeAlarm() else scanToComplete(expectedQr)
             } else {
                 // 不清空已输入内容：保留文字、把光标放到不一致处，让用户改而不是重打
                 val typed = normalize(input.text.toString())
-                val wanted = normalize(store.sentence)
+                val wanted = normalize(currentSentence())
                 if (typed.isEmpty()) {
                     error.text = "请按上面的内容输入句子。"
                 } else {
@@ -225,7 +225,7 @@ class AlarmActivity : Activity() {
 
     private fun showPrompt() {
         val prompt = prompts[promptPage]
-        val needsQr = store.wakeQrEnabled
+        val needsQr = qrActive() != null
         findViewById<TextView>(R.id.taskInstruction).text =
             if (needsQr) "输入这句话，再扫已绑定的二维码" else "输入这句话，完成后停止响铃"
         findViewById<Button>(R.id.btnDone).text =
@@ -396,7 +396,7 @@ class AlarmActivity : Activity() {
             text = "%02d:%02d".format(alarm.hour, alarm.minute)
         }
         findViewById<TextView>(R.id.count).text = "第 ${alarm.ringCount} 次响铃"
-        findViewById<TextView>(R.id.target).text = store.sentence
+        findViewById<TextView>(R.id.target).text = currentSentence()
         val freshContract = !alarm.isTest && store.contract.isNotBlank() &&
             System.currentTimeMillis() - store.contractAt < 36 * 60 * 60 * 1000L
         findViewById<TextView>(R.id.contract).apply {
@@ -511,6 +511,18 @@ class AlarmActivity : Activity() {
 
     private fun normalize(s: String): String =
         s.replace(Regex("\\s+"), "").trim()
+
+    /** 当前显示的闹钟自己的句子；取不到时退回全局默认 */
+    private fun currentSentence(): String {
+        val a = displayedAlarm ?: store.activeAlarm()
+        return a?.sentence?.takeIf { it.isNotBlank() } ?: store.sentence
+    }
+
+    /** 当前闹钟启用的二维码摘要；没绑定或没启用返回 null */
+    private fun qrActive(): String? {
+        val a = displayedAlarm ?: store.activeAlarm()
+        return if (a != null && a.qrEnabled) a.qrDigest else null
+    }
 
     private fun Alarm.sameRing(other: Alarm?): Boolean =
         other != null && id == other.id && ringStartedAt == other.ringStartedAt
